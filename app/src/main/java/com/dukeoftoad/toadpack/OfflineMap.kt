@@ -49,13 +49,16 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.Point
-import java.io.File
 import java.io.DataInputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 private const val LOCATION_SOURCE_ID = "toadpack-location"
 private const val LOCATION_LAYER_ID = "toadpack-location-dot"
+private const val PMTILES_HEADER_SIZE = 127
 
 internal fun rasterPmtilesStyle(tileFile: File): String {
     val source = JSONObject()
@@ -82,6 +85,31 @@ internal fun rasterPmtilesStyle(tileFile: File): String {
 internal fun hasPmtilesMagic(header: ByteArray): Boolean =
     header.size >= 7 && header.copyOfRange(0, 7).contentEquals("PMTiles".toByteArray())
 
+internal data class PmtilesCenter(val longitude: Double, val latitude: Double, val zoom: Double)
+
+internal fun pmtilesCenter(header: ByteArray): PmtilesCenter? {
+    if (!hasPmtilesMagic(header) || header.size < PMTILES_HEADER_SIZE || header[7].toInt() != 3) return null
+    val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+    val zoom = (header[118].toInt() and 0xff).toDouble()
+    val longitude = buffer.getInt(119) / 10_000_000.0
+    val latitude = buffer.getInt(123) / 10_000_000.0
+    if (longitude !in -180.0..180.0 || latitude !in -90.0..90.0 || zoom > 30.0) return null
+    return PmtilesCenter(longitude, latitude, zoom)
+}
+
+private fun readPmtilesHeader(file: File): ByteArray? {
+    val header = ByteArray(PMTILES_HEADER_SIZE)
+    file.inputStream().use { input ->
+        var offset = 0
+        while (offset < header.size) {
+            val count = input.read(header, offset, header.size - offset)
+            if (count < 0) return null
+            offset += count
+        }
+    }
+    return header
+}
+
 @SuppressLint("MissingPermission")
 @Composable
 fun OfflineMapScreen() {
@@ -89,6 +117,9 @@ fun OfflineMapScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapDirectory = remember { File(context.filesDir, "maps").apply { mkdirs() } }
     var tilePath by rememberSaveable { mutableStateOf(File(mapDirectory, "region.pmtiles").takeIf(File::exists)?.absolutePath) }
+    var tileCenter by remember {
+        mutableStateOf(tilePath?.let { path -> readPmtilesHeader(File(path))?.let(::pmtilesCenter) })
+    }
     var position by remember { mutableStateOf<Location?>(null) }
     var mapStyleReady by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -112,24 +143,28 @@ fun OfflineMapScreen() {
             scope.launch {
                 status = "Importing offline raster region…"
                 try {
-                    val imported = withContext(Dispatchers.IO) {
+                    val (imported, center) = withContext(Dispatchers.IO) {
                         val temporary = File(mapDirectory, "region.pmtiles.part")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             temporary.outputStream().buffered().use(input::copyTo)
                         } ?: error("Unable to read the selected file")
-                        val magic = temporary.inputStream().use { input ->
-                            ByteArray(7).also { DataInputStream(input).readFully(it) }
+                        val header = temporary.inputStream().use { input ->
+                            DataInputStream(input).use { data ->
+                                ByteArray(PMTILES_HEADER_SIZE).also(data::readFully)
+                            }
                         }
-                        require(hasPmtilesMagic(magic)) {
-                            "The selected file is not a PMTiles archive"
+                        val center = pmtilesCenter(header)
+                        require(center != null) {
+                            "The selected file is not a supported PMTiles v3 archive"
                         }
                         Files.move(
                             temporary.toPath(),
                             File(mapDirectory, "region.pmtiles").toPath(),
                             StandardCopyOption.REPLACE_EXISTING
                         )
-                        File(mapDirectory, "region.pmtiles")
+                        File(mapDirectory, "region.pmtiles") to center
                     }
+                    tileCenter = center
                     tilePath = imported.absolutePath
                     status = "Offline region imported (${imported.length() / 1_000_000} MB)."
                 } catch (error: Exception) {
@@ -197,7 +232,7 @@ fun OfflineMapScreen() {
                 mapView.onDestroy()
             }
         }
-        LaunchedEffect(mapView, tilePath) {
+        LaunchedEffect(mapView, tilePath, tileCenter) {
             mapStyleReady = false
             val file = tilePath?.let(::File)
             mapView.getMapAsync { map ->
@@ -205,6 +240,7 @@ fun OfflineMapScreen() {
                     map.setStyle(Style.Builder().fromJson(rasterPmtilesStyle(file))) { style ->
                         val initial = position
                         val initialPoint = initial?.let { Point.fromLngLat(it.longitude, it.latitude) }
+                            ?: tileCenter?.let { Point.fromLngLat(it.longitude, it.latitude) }
                             ?: Point.fromLngLat(0.0, 0.0)
                         style.addSource(GeoJsonSource(LOCATION_SOURCE_ID, Feature.fromGeometry(initialPoint)))
                         val locationLayer = CircleLayer(LOCATION_LAYER_ID, LOCATION_SOURCE_ID)
@@ -216,12 +252,13 @@ fun OfflineMapScreen() {
                         )
                         style.addLayer(locationLayer)
                         mapStyleReady = true
-                        position?.let { location ->
-                            map.cameraPosition = CameraPosition.Builder()
-                                .target(LatLng(location.latitude, location.longitude))
-                                .zoom(11.0)
-                                .build()
-                        }
+                        val initialTarget = initial?.let { LatLng(it.latitude, it.longitude) }
+                            ?: tileCenter?.let { LatLng(it.latitude, it.longitude) }
+                            ?: LatLng(0.0, 0.0)
+                        map.cameraPosition = CameraPosition.Builder()
+                            .target(initialTarget)
+                            .zoom(if (initial != null) 11.0 else tileCenter?.zoom ?: 1.0)
+                            .build()
                     }
                 } else {
                     map.setStyle("asset://map-style.json") { mapStyleReady = true }

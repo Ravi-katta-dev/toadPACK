@@ -28,7 +28,7 @@ GitHub Actions installs Android API 37.1 preview and builds the app on pushes to
 
 ZIM packs are downloaded on demand and stored outside the APK. Android `DownloadManager` owns retries and interrupted-download recovery. The reader serves ZIM resources locally through a `WebView` and is designed not to make public article requests.
 
-Import a raster `.pmtiles` archive from device storage to render it offline. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Wi-Fi sharing is opt-in, bound to a local address, and uses a temporary token URL.
+Import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Wi-Fi sharing is opt-in, bound to a local address, and uses a temporary token URL.
 
 LiteRT-LM models are not bundled. The model picker accepts a `.litertlm` file; a Gemma 3 1B IT LiteRT-LM build is a compatible starting point. Gemma models are governed by the Gemma Terms of Use and must be downloaded separately. Generated answers are disabled for emergency/medical questions and are only attempted when local source text has a matching excerpt.
 
