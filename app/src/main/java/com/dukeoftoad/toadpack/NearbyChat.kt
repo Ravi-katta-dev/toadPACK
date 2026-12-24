@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -38,7 +37,7 @@ import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
 
 private const val CHAT_SERVICE_ID = "com.dukeoftoad.toadpack.nearby-chat"
-private const val CHAT_STRATEGY = Strategy.P2P_CLUSTER
+private val CHAT_STRATEGY = Strategy.P2P_CLUSTER
 
 private fun nearbyPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 31) {
