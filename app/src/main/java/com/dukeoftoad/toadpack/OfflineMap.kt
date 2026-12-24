@@ -6,43 +6,149 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.Point
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+private const val LOCATION_SOURCE_ID = "toadpack-location"
+private const val LOCATION_LAYER_ID = "toadpack-location-dot"
+
+internal fun rasterPmtilesStyle(tileFile: File): String {
+    val source = JSONObject()
+        .put("type", "raster")
+        .put("tiles", JSONArray().put("pmtiles://${Uri.fromFile(tileFile)}"))
+        .put("tileSize", 256)
+    val sources = JSONObject().put("region", source)
+    val background = JSONObject()
+        .put("id", "background")
+        .put("type", "background")
+        .put("paint", JSONObject().put("background-color", "#1C1B18"))
+    val raster = JSONObject()
+        .put("id", "region")
+        .put("type", "raster")
+        .put("source", "region")
+    return JSONObject()
+        .put("version", 8)
+        .put("name", "toadPACK Offline Region")
+        .put("sources", sources)
+        .put("layers", JSONArray().put(background).put(raster))
+        .toString()
+}
+
+internal fun hasPmtilesMagic(header: ByteArray): Boolean =
+    header.size >= 7 && header.copyOfRange(0, 7).contentEquals("PMTiles".toByteArray())
 
 @SuppressLint("MissingPermission")
 @Composable
 fun OfflineMapScreen() {
     val context = LocalContext.current
-    val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-        PackageManager.PERMISSION_GRANTED
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val mapDirectory = remember { File(context.filesDir, "maps").apply { mkdirs() } }
+    var tilePath by rememberSaveable { mutableStateOf(File(mapDirectory, "region.pmtiles").takeIf(File::exists)?.absolutePath) }
     var position by remember { mutableStateOf<Location?>(null) }
+    var mapStyleReady by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val scope = rememberCoroutineScope()
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLocationPermission = granted
+        status = if (granted) "" else "Location permission denied; choose a map location manually."
+    }
+    val pmtilesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                status = "Importing offline raster region…"
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        val temporary = File(mapDirectory, "region.pmtiles.part")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temporary.outputStream().buffered().use(input::copyTo)
+                        } ?: error("Unable to read the selected file")
+                        val magic = temporary.inputStream().use { input ->
+                            ByteArray(7).also { input.read(it) }
+                        }
+                        require(hasPmtilesMagic(magic)) {
+                            "The selected file is not a PMTiles archive"
+                        }
+                        Files.move(
+                            temporary.toPath(),
+                            File(mapDirectory, "region.pmtiles").toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                        File(mapDirectory, "region.pmtiles")
+                    }
+                    tilePath = imported.absolutePath
+                    status = "Offline region imported (${imported.length() / 1_000_000} MB)."
+                } catch (error: Exception) {
+                    status = "Could not import region: ${error.message}"
+                }
+            }
+        }
+    }
 
-    DisposableEffect(hasLocation) {
+    DisposableEffect(hasLocationPermission) {
         val manager = context.getSystemService(LocationManager::class.java)
-        val listener = LocationListener { position = it }
-        if (hasLocation) {
-            manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)?.let { position = it }
-            runCatching {
+        val listener = LocationListener { location -> position = location }
+        if (hasLocationPermission) {
+            try {
+                manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)?.let { position = it }
                 manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 5f, listener)
+            } catch (error: SecurityException) {
+                status = "Location permission is needed for GPS."
+            } catch (error: IllegalArgumentException) {
+                status = "GPS is unavailable on this device."
             }
         }
         onDispose { manager.removeUpdates(listener) }
@@ -50,36 +156,92 @@ fun OfflineMapScreen() {
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Offline map")
-        Text(if (hasLocation) "GPS is available. Open your downloaded PMTiles region with a compatible regional style." else "GPS permission is not granted.")
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().height(420.dp),
-            factory = { viewContext ->
-                MapLibre.getInstance(viewContext)
-                MapView(viewContext).apply {
-                    onCreate(null)
-                    getMapAsync { map ->
-                        map.setStyle("asset://map-style.json")
-                        position?.let {
+        Button(onClick = { pmtilesPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+            Text(if (tilePath == null) "Import raster PMTiles region" else "Replace offline region")
+        }
+        if (!hasLocationPermission) {
+            OutlinedButton(onClick = { locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) {
+                Text("Enable GPS location")
+            }
+        } else {
+            Text(position?.let { "GPS ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS…")
+        }
+        if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area. Vector archives need a style with matching source layers.")
+        status.takeIf(String::isNotBlank)?.let { Text(it) }
+
+        val mapView = remember {
+            MapLibre.getInstance(context)
+            MapView(context).apply { onCreate(null) }
+        }
+        DisposableEffect(mapView, lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> mapView.onStart()
+                    Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                    Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                    Lifecycle.Event.ON_STOP -> mapView.onStop()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                mapView.onPause()
+                mapView.onStop()
+                mapView.onDestroy()
+            }
+        }
+        LaunchedEffect(mapView, tilePath) {
+            mapStyleReady = false
+            val file = tilePath?.let(::File)
+            mapView.getMapAsync { map ->
+                if (file != null && file.isFile) {
+                    map.setStyle(Style.Builder().fromJson(rasterPmtilesStyle(file))) { style ->
+                        val initial = position
+                        val initialPoint = initial?.let { Point.fromLngLat(it.longitude, it.latitude) }
+                            ?: Point.fromLngLat(0.0, 0.0)
+                        style.addSource(GeoJsonSource(LOCATION_SOURCE_ID, Feature.fromGeometry(initialPoint)))
+                        val locationLayer = CircleLayer(LOCATION_LAYER_ID, LOCATION_SOURCE_ID)
+                        locationLayer.setProperties(
+                            PropertyFactory.circleColor(android.graphics.Color.parseColor("#FFFF6A2B")),
+                            PropertyFactory.circleRadius(7f),
+                            PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+                            PropertyFactory.circleStrokeWidth(2f)
+                        )
+                        style.addLayer(locationLayer)
+                        mapStyleReady = true
+                        position?.let { location ->
                             map.cameraPosition = CameraPosition.Builder()
-                                .target(LatLng(it.latitude, it.longitude))
-                                .zoom(12.0)
+                                .target(LatLng(location.latitude, location.longitude))
+                                .zoom(11.0)
                                 .build()
                         }
                     }
+                } else {
+                    map.setStyle("asset://map-style.json") { mapStyleReady = true }
                 }
-            },
-            update = { mapView ->
-                position?.let { location ->
-                    mapView.getMapAsync { map ->
-                        map.cameraPosition = CameraPosition.Builder()
-                            .target(LatLng(location.latitude, location.longitude))
-                            .zoom(12.0)
-                            .build()
-                    }
+            }
+        }
+        LaunchedEffect(mapView, position, mapStyleReady) {
+            position?.takeIf { mapStyleReady }?.let { location ->
+                mapView.getMapAsync { map ->
+                    map.style?.getSourceAs<GeoJsonSource>(LOCATION_SOURCE_ID)?.setGeoJson(
+                        Feature.fromGeometry(Point.fromLngLat(location.longitude, location.latitude))
+                    )
+                    map.cameraPosition = CameraPosition.Builder()
+                        .target(LatLng(location.latitude, location.longitude))
+                        .zoom(11.0)
+                        .build()
                 }
-            },
-            onRelease = { it.onDestroy() }
+            }
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().height(420.dp),
+            factory = { mapView },
+            update = {},
+            onRelease = {}
         )
-        Text("Downloaded PMTiles regions are stored outside the APK and remain unrendered until a regional style is selected.")
     }
 }
