@@ -37,7 +37,7 @@ internal fun filterGuides(guides: List<Guide>, query: String): List<Int> {
     }
 }
 
-private fun loadGuides(context: Context): List<Guide> {
+internal fun loadGuides(context: Context): List<Guide> {
     val array = JSONArray(context.assets.open("guides.json").bufferedReader().use { it.readText() })
     return List(array.length()) { i ->
         val o = array.getJSONObject(i)
@@ -71,14 +71,34 @@ private fun App() {
     var open by rememberSaveable { mutableIntStateOf(-1) }
     var library by rememberSaveable { mutableStateOf(false) }
     var tools by rememberSaveable { mutableStateOf(false) }
+    var offlineAi by rememberSaveable { mutableStateOf(false) }
+    var share by rememberSaveable { mutableStateOf(false) }
+    var maps by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.safeDrawingPadding().padding(20.dp)) {
-        if (tools) {
+        if (maps) {
+            BackHandler { maps = false }
+            OfflineMapScreen()
+        } else if (share) {
+            BackHandler { share = false }
+            SharingScreen()
+        } else if (offlineAi) {
+            BackHandler { offlineAi = false }
+            OfflineAIScreen()
+        } else if (tools) {
             BackHandler { tools = false }
             ToolsScreen()
         } else if (library) {
             BackHandler { library = false }
             LibraryScreen()
-        } else if (open < 0) Home(guides, { library = true }, { tools = true }) { open = it }
+        } else if (open < 0) Home(
+            guides,
+            onLibrary = { library = true },
+            onTools = { tools = true },
+            onOfflineAi = { offlineAi = true },
+            onShare = { share = true },
+            onMaps = { maps = true },
+            onOpen = { open = it }
+        )
         else {
             BackHandler { open = -1 }
             GuideScreen(guides[open])
@@ -87,7 +107,15 @@ private fun App() {
 }
 
 @Composable
-private fun Home(guides: List<Guide>, onLibrary: () -> Unit, onTools: () -> Unit, onOpen: (Int) -> Unit) {
+private fun Home(
+    guides: List<Guide>,
+    onLibrary: () -> Unit,
+    onTools: () -> Unit,
+    onOfflineAi: () -> Unit,
+    onShare: () -> Unit,
+    onMaps: () -> Unit,
+    onOpen: (Int) -> Unit
+) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var sos by remember { mutableStateOf(false) }
@@ -109,6 +137,9 @@ private fun Home(guides: List<Guide>, onLibrary: () -> Unit, onTools: () -> Unit
         }
         item { OutlinedButton(onLibrary, Modifier.fillMaxWidth().height(56.dp)) { Text("Library") } }
         item { OutlinedButton(onTools, Modifier.fillMaxWidth().height(56.dp)) { Text("Compass and medical card") } }
+        item { OutlinedButton(onMaps, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline map") } }
+        item { OutlinedButton(onOfflineAi, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline answer") } }
+        item { OutlinedButton(onShare, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline sharing") } }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search guides") }) }
         if (shown.isEmpty()) item { Text("No guide matches. Try a shorter word.") }
         items(shown) { i ->

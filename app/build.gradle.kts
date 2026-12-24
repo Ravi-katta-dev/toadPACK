@@ -9,8 +9,8 @@ android {
         applicationId = "com.dukeoftoad.toadpack"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
@@ -24,6 +24,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.navigation:navigation-compose:2.9.7")
+    implementation("org.maplibre.gl:android-sdk:11.5.1")
     implementation("org.kiwix:libkiwix:2.7.0")
 
     testImplementation("junit:junit:4.13.2")

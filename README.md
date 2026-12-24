@@ -9,6 +9,9 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - SOS flashlight signal
 - Compass and locally saved medical information card
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
+- Local GPS/MapLibre baseline and PMTiles-region integration path
+- Source-grounded offline answers that cite bundled guides or return no source found
+- Wi-Fi HTTP sharing of downloaded ZIM packs
 
 ## Build
 

@@ -1,0 +1,14 @@
+{
+  "version": 8,
+  "name": "toadPACK Offline",
+  "sources": {},
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#1C1B18"
+      }
+    }
+  ]
+}
