@@ -66,6 +66,16 @@ private fun download(context: Context, url: String) {
     context.getSystemService(DownloadManager::class.java).enqueue(request)
 }
 
+private fun downloadStatus(status: Int?): String = when (status) {
+    DownloadManager.STATUS_RUNNING -> "Downloading"
+    DownloadManager.STATUS_PAUSED -> "Download paused"
+    DownloadManager.STATUS_PENDING -> "Download queued"
+    DownloadManager.STATUS_FAILED -> "Download failed"
+    DownloadManager.STATUS_SUCCESSFUL -> "Downloaded"
+    null -> "Available"
+    else -> "Unknown"
+}
+
 // File name to DownloadManager status.
 private fun downloads(context: Context): Map<String, Int> = buildMap {
     context.getSystemService(DownloadManager::class.java).query(DownloadManager.Query()).use { c ->
@@ -99,12 +109,27 @@ fun LibraryScreen() {
     val files = context.getExternalFilesDir(null)?.listFiles().orEmpty().filter {
         it.name.endsWith(".zim") && (state[it.name] ?: DownloadManager.STATUS_SUCCESSFUL) == DownloadManager.STATUS_SUCCESSFUL
     }
+    val storageBytes = files.sumOf { it.length() }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Library", style = MaterialTheme.typography.headlineMedium) }
+        item { Text("Offline packs: ${files.size}  •  ${storageBytes / 1_000_000} MB stored") }
         items(files) { file ->
             Card(Modifier.fillMaxWidth().clickable { open = file }) {
-                Text("${file.name}  (${file.length() / 1_000_000} MB)", Modifier.padding(20.dp))
+                Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${file.name}\n${file.length() / 1_000_000} MB", modifier = Modifier.weight(1f))
+                    TextButton({
+                        if (file.delete()) {
+                            message = "Removed ${file.name}"
+                            state = downloads(context)
+                        } else {
+                            message = "Could not remove ${file.name}"
+                        }
+                    }) { Text("Remove") }
+                }
             }
+        }
+        state.filterKeys { it.endsWith(".zim") && it !in files.map(File::getName) }.forEach { (name, status) ->
+            item { Text("$name — ${downloadStatus(status)}") }
         }
         item { Text("Download a pack (use Wi-Fi for large ones)") }
         items(packs) { (label, name) ->
@@ -114,7 +139,9 @@ fun LibraryScreen() {
                     message = try {
                         val url = withContext(Dispatchers.IO) { latestUrl(name) }
                         val file = url.substringAfterLast('/')
-                        if (downloads(context)[file] != null || files.any { it.name == file }) "Already added: $file"
+                        val status = downloads(context)[file]
+                        if (status == DownloadManager.STATUS_SUCCESSFUL || files.any { it.name == file }) "Already added: $file"
+                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING) "Already downloading: $file"
                         else {
                             download(context, url)
                             "Downloading $file. See the notification for progress."
@@ -162,6 +189,11 @@ private fun Reader(file: File) {
         BackHandler(canGoBack) { web?.goBack() }
         AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = {
             WebView(it).apply {
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.domStorageEnabled = false
+                settings.mediaPlaybackRequiresUserGesture = true
                 webViewClient = object : WebViewClient() {
                     override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
                         canGoBack = view.canGoBack()
@@ -169,6 +201,9 @@ private fun Reader(file: File) {
 
                     // Serve everything from the ZIM file; nothing goes to the network.
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                        if (request.url.scheme != "https" || request.url.host != "zim.local") {
+                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream("Network access blocked".toByteArray()))
+                        }
                         val path = request.url.path.orEmpty().removePrefix("/")
                         return runCatching {
                             val item = archive.getEntryByPath(path).getItem(true)

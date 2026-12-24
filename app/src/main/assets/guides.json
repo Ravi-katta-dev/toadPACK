@@ -1,8 +1,68 @@
 [
-  {"title": "Make water safe by boiling",
-   "steps": ["If the water is cloudy, let it settle and filter it through a clean cloth.",
-             "Bring it to a rolling boil for 1 minute (3 minutes above 6,500 feet / 2,000 m).",
-             "Let it cool and store it in a clean, covered container.",
-             "Boiling does not remove chemicals or fuel. Do not drink water contaminated with them."],
-   "source": "US CDC emergency water guidance"}
+  {
+    "title": "Make water safe by boiling",
+    "steps": [
+      "If the water is cloudy, let it settle and filter it through a clean cloth.",
+      "Bring it to a rolling boil for 1 minute (3 minutes above 6,500 feet / 2,000 m).",
+      "Let it cool and store it in a clean, covered container.",
+      "Boiling does not remove chemicals or fuel. Do not drink water contaminated with them."
+    ],
+    "source": "US CDC emergency water guidance"
+  },
+  {
+    "title": "Severe bleeding",
+    "steps": [
+      "Call emergency services if it is safe to do so.",
+      "Remove or cut away clothing from the wound, then firmly press a clean cloth or gauze on it.",
+      "Keep firm continuous pressure. Do not repeatedly lift the cloth to check the wound.",
+      "If blood soaks through, add another dressing on top and keep pressure applied.",
+      "For a life-threatening limb bleed that is not controlled by pressure, apply a commercial tourniquet above the wound and note the application time if possible.",
+      "Do not loosen or remove a tourniquet once it is applied."
+    ],
+    "source": "American Red Cross severe bleeding guidance"
+  },
+  {
+    "title": "Adult unresponsive and not breathing normally",
+    "steps": [
+      "Call emergency services and ask someone to bring an AED if one is available.",
+      "Check for responsiveness. If the person is unresponsive, begin CPR.",
+      "Give 30 chest compressions at a depth of about 2 inches (5 cm), then 2 rescue breaths if trained and willing.",
+      "For hands-only CPR, continue firm and fast compressions at 100 to 120 per minute until help or an AED arrives.",
+      "Follow an AED's spoken prompts and continue CPR if the AED directs you to."
+    ],
+    "source": "American Heart Association basic life support guidance"
+  },
+  {
+    "title": "Choking in an adult",
+    "steps": [
+      "Ask: Are you choking? If the person cannot speak or cough effectively, act.",
+      "Stand behind the person and give abdominal thrusts until the object comes out or the person becomes unresponsive.",
+      "If the person becomes unresponsive, lower them safely and call emergency services or direct someone to do so, then begin CPR.",
+      "Use back blows and chest thrusts instead for a person who is pregnant or too large for abdominal thrusts."
+    ],
+    "source": "American Red Cross choking guidance"
+  },
+  {
+    "title": "Burn first aid",
+    "steps": [
+      "Move away from the heat source and stop the burning process.",
+      "Cool the burn with cool running water for 20 minutes.",
+      "Remove jewellery or tight clothing near the burn unless it is stuck to the skin.",
+      "Cover with a clean, non-fluffy dressing or cling film.",
+      "Do not apply ice, butter, creams, or adhesive dressings. Seek urgent care for deep, large, facial, hand, foot, joint, or airway burns."
+    ],
+    "source": "NHS burn and scald first aid guidance"
+  },
+  {
+    "title": "Suspected hypothermia",
+    "steps": [
+      "Call emergency services for severe shivering, confusion, clumsiness, slowed breathing, or loss of consciousness.",
+      "Move the person to shelter and remove wet clothing.",
+      "Wrap in dry blankets, coats, or an emergency blanket, covering the head while leaving the face visible.",
+      "Provide warm, sweet drinks only if the person is fully alert and can swallow.",
+      "Do not rub the skin or use direct heating such as a hot bath or heater.",
+      "Handle the person gently and begin CPR if they are not breathing normally."
+    ],
+    "source": "WHO and American Red Cross cold exposure guidance"
+  }
 ]

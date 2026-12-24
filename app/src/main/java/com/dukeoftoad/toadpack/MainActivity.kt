@@ -27,6 +27,16 @@ import org.json.JSONArray
 
 data class Guide(val title: String, val steps: List<String>, val source: String)
 
+internal fun filterGuides(guides: List<Guide>, query: String): List<Int> {
+    val normalized = query.trim()
+    if (normalized.isEmpty()) return guides.indices.toList()
+    return guides.indices.filter { i ->
+        guides[i].title.contains(normalized, ignoreCase = true) ||
+            guides[i].steps.any { it.contains(normalized, ignoreCase = true) } ||
+            guides[i].source.contains(normalized, ignoreCase = true)
+    }
+}
+
 private fun loadGuides(context: Context): List<Guide> {
     val array = JSONArray(context.assets.open("guides.json").bufferedReader().use { it.readText() })
     return List(array.length()) { i ->
@@ -82,16 +92,14 @@ private fun Home(guides: List<Guide>, onLibrary: () -> Unit, onTools: () -> Unit
     var query by rememberSaveable { mutableStateOf("") }
     var sos by remember { mutableStateOf(false) }
     Sos(sos) { sos = false }
-    val shown = guides.indices.filter { i ->
-        guides[i].title.contains(query, true) || guides[i].steps.any { it.contains(query, true) }
-    }
+    val shown = filterGuides(guides, query)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black) }
         item {
-            // Opens the dialer; needs no call permission.
             Button({ context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) },
-                Modifier.fillMaxWidth().height(72.dp)) {
-                Text("Call 112", style = MaterialTheme.typography.headlineSmall)
+                Modifier.fillMaxWidth().height(72.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6A2B))) {
+                Text("HELP NOW — Call 112", style = MaterialTheme.typography.headlineSmall)
             }
         }
         item {
