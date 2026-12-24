@@ -50,6 +50,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.Point
 import java.io.File
+import java.io.DataInputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -117,7 +118,7 @@ fun OfflineMapScreen() {
                             temporary.outputStream().buffered().use(input::copyTo)
                         } ?: error("Unable to read the selected file")
                         val magic = temporary.inputStream().use { input ->
-                            ByteArray(7).also { input.read(it) }
+                            ByteArray(7).also { DataInputStream(input).readFully(it) }
                         }
                         require(hasPmtilesMagic(magic)) {
                             "The selected file is not a PMTiles archive"
@@ -132,7 +133,10 @@ fun OfflineMapScreen() {
                     tilePath = imported.absolutePath
                     status = "Offline region imported (${imported.length() / 1_000_000} MB)."
                 } catch (error: Exception) {
-                    status = "Could not import region: ${error.message}"
+                    val temporary = File(mapDirectory, "region.pmtiles.part")
+                    val cleanupFailed = temporary.exists() && !temporary.delete()
+                    status = "Could not import region: ${error.message}" +
+                        if (cleanupFailed) " Temporary file cleanup failed." else ""
                 }
             }
         }

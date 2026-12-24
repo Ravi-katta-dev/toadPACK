@@ -34,7 +34,7 @@ LiteRT-LM models are not bundled. The model picker accepts a `.litertlm` file; a
 
 ## License
 
-Because libkiwix is GPL-licensed, this app is planned for GPL-3.0 distribution. Guide and map content must retain its source licence and attribution.
+Because libkiwix is GPL-licensed, this app is planned for GPL-3.0 distribution. MapLibre Native and LiteRT-LM use their upstream open-source licences; Google Play services Nearby is a separate SDK dependency. Guide and map content must retain its source licence and attribution. Gemma model weights use the Gemma Terms of Use and are not covered by the app's licence.
 
 ## Safety
 

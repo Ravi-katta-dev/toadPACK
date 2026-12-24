@@ -93,7 +93,7 @@ fun OfflineAIScreen() {
     val scope = rememberCoroutineScope()
     var question by rememberSaveable { mutableStateOf("") }
     var sourceTitle by rememberSaveable { mutableStateOf("") }
-    var sourceText by rememberSaveable { mutableStateOf("") }
+    var sourceText by remember { mutableStateOf("") }
     var modelPath by rememberSaveable { mutableStateOf<File?>(null) }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
@@ -153,7 +153,7 @@ fun OfflineAIScreen() {
     ) {
         Text("Offline answer")
         Text("Use only for non-emergency topics. Do not use generated text for first aid, medical decisions, or urgent safety actions.")
-        Button(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
             Text(if (modelPath == null) "Import local .litertlm model" else "Replace local model")
         }
         Text("Gemma 3 1B IT LiteRT-LM builds are a supported model option; models are downloaded separately and retain their own licence terms.")
