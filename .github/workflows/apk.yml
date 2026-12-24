@@ -15,7 +15,13 @@ jobs:
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" || true
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 9.9.3 }
-      - run: gradle :app:assembleDebug --stacktrace
+      - run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log || {
+            grep -E -A6 '^e: |What went wrong|error:' build.log | head -30 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}' | sed 's/^/::error::/'
+            echo
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: toadPACK-debug
