@@ -493,7 +493,9 @@ private fun listRemotePacks(address: String): List<String> {
 }
 
 private fun receiveRemotePack(address: String, fileName: String, context: Context) {
-    require(fileName.endsWith(".zim", ignoreCase = true) && !fileName.contains('/') && !fileName.contains('\\')) { "Invalid pack filename." }
+    require(fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.zim", RegexOption.IGNORE_CASE))) {
+        "Invalid pack filename."
+    }
     val root = validatedShareRoot(address)
     val encoded = java.net.URLEncoder.encode(fileName, Charsets.UTF_8.name()).replace("+", "%20")
     val connection = java.net.URL(root + encoded).openConnection() as java.net.HttpURLConnection
@@ -504,10 +506,23 @@ private fun receiveRemotePack(address: String, fileName: String, context: Contex
     val destination = File(directory, fileName)
     try {
         require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
+        val expectedBytes = connection.getHeaderFieldLong("Content-Length", -1L)
         connection.inputStream.use { input -> temporary.outputStream().buffered().use { output -> input.copyTo(output) } }
-        require(temporary.length() > 0L) { "The received pack is empty." }
-        if (destination.exists()) destination.delete()
-        check(temporary.renameTo(destination)) { "Could not move the received pack into Library." }
+        val receivedBytes = temporary.length()
+        require(receivedBytes > 0L) { "The received pack is empty." }
+        require(expectedBytes < 0L || receivedBytes == expectedBytes) {
+            "The transfer was incomplete. Retry while both devices remain on Wi-Fi."
+        }
+
+        val backup = File(directory, "$fileName.previous")
+        backup.delete()
+        val hadPreviousFile = destination.exists()
+        if (hadPreviousFile) check(destination.renameTo(backup)) { "Could not protect the existing pack before replacement." }
+        if (!temporary.renameTo(destination)) {
+            if (hadPreviousFile) backup.renameTo(destination)
+            error("Could not move the received pack into Library.")
+        }
+        backup.delete()
     } catch (error: Exception) {
         temporary.delete()
         throw error
