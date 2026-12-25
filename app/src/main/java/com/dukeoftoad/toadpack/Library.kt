@@ -188,14 +188,16 @@ fun LibraryScreen() {
     var bookmarks by remember { mutableStateOf(readBookmarks(context)) }
     var message by remember { mutableStateOf("") }
     var state by remember { mutableStateOf(downloads(context)) }
+    var progressTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
             state = downloads(context)
-            delay(2000)
+            progressTick++
+            delay(1000)
         }
     }
     open?.let { file ->
-        BackHandler { open = null }
+        BackHandler { open = null; bookmarkPath = null }
         Reader(file, initialPath = bookmarkPath, onBookmark = { path, title ->
             saveBookmark(context, SavedBookmark(file.name, path, title))
             bookmarks = readBookmarks(context)
@@ -254,6 +256,7 @@ fun LibraryScreen() {
         items(safetySources) { source ->
             val status = state[source.fileName]
             val info = downloadInfo(context, source.fileName)
+            val refreshProgress = progressTick
             val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
             val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
             Card(Modifier.fillMaxWidth()) {
