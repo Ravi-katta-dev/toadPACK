@@ -40,7 +40,7 @@ GitHub Actions is split into three workflows:
 
 For signed APK releases, add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Identify the alias with `keytool -list -keystore release.jks`; encode the keystore with `base64 -w 0 release.jks` (or `base64 release.jks | tr -d '\\n'` on macOS). Paste the encoded value directly into the `KEYSTORE_BASE64` secret, never into chat or source control. The release workflow intentionally fails when a secret is missing instead of silently producing an unusable update APK.
 
-The app version is `0.9.0`.
+The app version is `0.9.0`. Release `versionCode` uses a new high-water base above the former unified workflow's run-number range, then increases with each signed-release workflow run.
 
 ## Offline behavior
 
