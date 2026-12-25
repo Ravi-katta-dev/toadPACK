@@ -20,11 +20,6 @@ class MapDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("toadPACK offline map")
@@ -39,12 +34,16 @@ class MapDownloadService : Service() {
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         private const val CHANNEL = "toadpack_map_downloads"
         private const val NOTIFICATION_ID = 7302
-        private const val ACTION_STOP = "com.dukeoftoad.toadpack.STOP_MAP_DOWNLOAD"
 
         fun start(context: Context) {
             val intent = Intent(context, MapDownloadService::class.java)
@@ -52,7 +51,7 @@ class MapDownloadService : Service() {
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, MapDownloadService::class.java).setAction(ACTION_STOP))
+            context.stopService(Intent(context, MapDownloadService::class.java))
         }
     }
 }
