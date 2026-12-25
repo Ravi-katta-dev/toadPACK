@@ -88,7 +88,7 @@ jobs:
         run: |
           {
             echo "### Android CI"
-            echo "- Commit: `$GITHUB_SHA`"
+            echo "- Commit: ${GITHUB_SHA}"
             echo "- Checks: guide JSON, Android lint, unit tests, debug and release APK compilation"
             echo "- Release signing secrets are not exposed to this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
