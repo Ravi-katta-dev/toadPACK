@@ -37,11 +37,9 @@ import androidx.compose.ui.unit.dp
 internal object ToadNotifications {
     const val ALERTS_CHANNEL = "toadpack_alerts"
     const val MAPS_CHANNEL = "toadpack_map_downloads"
-    const val DOWNLOADS_CHANNEL = "toadpack_file_downloads"
     const val SOS_NOTIFICATION_ID = 1001
     private const val PREFS = "notification_preferences"
     private const val SOS_ENABLED = "sos_notifications_enabled"
-    private const val FILE_DOWNLOADS_ENABLED = "file_download_notifications_enabled"
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -56,18 +54,6 @@ internal object ToadNotifications {
                 description = "Shows active offline map downloads. Android requires this ongoing foreground-service notification."
             }
         )
-        manager.createNotificationChannel(
-            NotificationChannel(DOWNLOADS_CHANNEL, "File downloads", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Progress, completion, and failure alerts for toadPACK knowledge packs and safety references."
-            }
-        )
-    }
-
-    fun fileDownloadAlertsEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(FILE_DOWNLOADS_ENABLED, true)
-
-    fun setFileDownloadAlertsEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(FILE_DOWNLOADS_ENABLED, enabled).apply()
     }
 
     fun sosAlertsEnabled(context: Context): Boolean =
@@ -127,7 +113,6 @@ internal fun NotificationSettingsScreen() {
     val context = LocalContext.current
     var permissionGranted by remember { mutableStateOf(ToadNotifications.hasPermission(context)) }
     var sosEnabled by remember { mutableStateOf(ToadNotifications.sosAlertsEnabled(context)) }
-    var fileDownloadsEnabled by remember { mutableStateOf(ToadNotifications.fileDownloadAlertsEnabled(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionGranted = ToadNotifications.hasPermission(context)
     }
@@ -135,7 +120,6 @@ internal fun NotificationSettingsScreen() {
     LaunchedEffect(Unit) {
         permissionGranted = ToadNotifications.hasPermission(context)
         sosEnabled = ToadNotifications.sosAlertsEnabled(context)
-        fileDownloadsEnabled = ToadNotifications.fileDownloadAlertsEnabled(context)
         ToadNotifications.createChannels(context)
     }
 
@@ -186,24 +170,6 @@ internal fun NotificationSettingsScreen() {
                 }
                 OutlinedButton(onClick = { ToadNotifications.openChannelSettings(context, ToadNotifications.ALERTS_CHANNEL) }) {
                     Text("Configure emergency-alert channel")
-                }
-            }
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("File download alerts", style = MaterialTheme.typography.titleMedium)
-                        Text("Show progress and completion for knowledge packs and safety references.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = fileDownloadsEnabled, onCheckedChange = {
-                        fileDownloadsEnabled = it
-                        ToadNotifications.setFileDownloadAlertsEnabled(context, it)
-                    })
-                }
-                OutlinedButton(onClick = { ToadNotifications.openChannelSettings(context, ToadNotifications.DOWNLOADS_CHANNEL) }) {
-                    Text("Configure file-download channel")
                 }
             }
         }
