@@ -11,16 +11,21 @@ android {
         targetSdk = 37
         // Each CI run gets a higher code, so Android accepts it as an update.
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
-        versionName = "0.8.0"
+        versionName = "0.9.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     val keystore = System.getenv("KEYSTORE_FILE")
-    if (keystore != null) {
+    val storePasswordValue = System.getenv("KEYSTORE_PASSWORD")
+    val keyAliasValue = System.getenv("KEY_ALIAS")
+    val keyPasswordValue = System.getenv("KEY_PASSWORD")
+    if (!keystore.isNullOrBlank() && !storePasswordValue.isNullOrBlank() &&
+        !keyAliasValue.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()
+    ) {
         signingConfigs.getByName("debug") {
             storeFile = file(keystore)
-            storePassword = System.getenv("KEYSTORE_PASSWORD")
-            keyAlias = "toadpack"
-            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            storePassword = storePasswordValue
+            keyAlias = keyAliasValue
+            keyPassword = keyPasswordValue
         }
     }
     buildFeatures { compose = true }
