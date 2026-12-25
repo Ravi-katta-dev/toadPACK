@@ -86,45 +86,115 @@ internal fun isRestrictedModelTopic(question: String, sourceTitle: String, sourc
             sourceText.contains(term, ignoreCase = true)
     }
 
+internal data class OfflineEvidence(val title: String, val source: String, val excerpt: String)
+
+internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, question: String): List<OfflineEvidence> {
+    val terms = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+    if (terms.isEmpty()) return emptyList()
+    val results = mutableListOf<Pair<Int, OfflineEvidence>>()
+
+    guides.forEach { guide ->
+        val text = guide.steps.joinToString(" ")
+        val score = terms.count { (guide.title + " " + text).contains(it, ignoreCase = true) }
+        if (score > 0) {
+            val excerpt = retrieveEvidence(text, question) ?: text.take(1200)
+            results += score to OfflineEvidence(guide.title, guide.source, excerpt.take(1800))
+        }
+    }
+
+    JNIKiwix(context.applicationContext)
+    val packs = context.getExternalFilesDir(null)?.listFiles()
+        .orEmpty().filter { it.isFile && it.extension.equals("zim", ignoreCase = true) }
+    packs.forEach { file ->
+        runCatching {
+            val archive = Archive(file.absolutePath)
+            try {
+                if (archive.hasFulltextIndex()) {
+                    val queryObject = Query(question)
+                    val searcher = Searcher(archive)
+                    try {
+                        val search = searcher.search(queryObject)
+                        try {
+                            val found = search.getResults(0, 6)
+                            try {
+                                while (found.hasNext()) {
+                                    val entry = found.next()
+                                    val item = archive.getEntryByPath(entry.path).getItem(true)
+                                    val html = String(item.data.data, Charsets.UTF_8)
+                                    val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                        android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                                    } else {
+                                        @Suppress("DEPRECATION")
+                                        android.text.Html.fromHtml(html).toString()
+                                    }.replace(Regex("\\s+"), " ").trim()
+                                    val excerpt = retrieveEvidence(plain, question) ?: plain.take(1200)
+                                    if (excerpt.isNotBlank()) {
+                                        val score = terms.count { (entry.title + " " + excerpt).contains(it, ignoreCase = true) }
+                                        results += score.coerceAtLeast(1) to OfflineEvidence(entry.title, file.name, excerpt.take(1800))
+                                    }
+                                }
+                            } finally { found.dispose() }
+                        } finally { search.dispose() }
+                    } finally {
+                        searcher.dispose()
+                        queryObject.dispose()
+                    }
+                } else {
+                    val found = archive.findByTitle(question.trim().replaceFirstChar { it.uppercase() })
+                    var count = 0
+                    while (found.hasNext() && count++ < 4) {
+                        val entry = found.next()
+                        val item = archive.getEntryByPath(entry.path).getItem(true)
+                        val html = String(item.data.data, Charsets.UTF_8)
+                        val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                            android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                        } else {
+                            @Suppress("DEPRECATION")
+                            android.text.Html.fromHtml(html).toString()
+                        }.replace(Regex("\\s+"), " ").trim()
+                        if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                    }
+                }
+            } finally { archive.dispose() }
+        }
+    }
+    return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
+}
+
 @Composable
 fun OfflineAIScreen() {
     val context = LocalContext.current
     val guides = remember { loadGuides(context) }
     val scope = rememberCoroutineScope()
     var question by rememberSaveable { mutableStateOf("") }
-    var sourceTitle by rememberSaveable { mutableStateOf("") }
-    var sourceText by remember { mutableStateOf("") }
     var modelPath by rememberSaveable { mutableStateOf<File?>(null) }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
     var answer by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf("Import a compatible .litertlm model to enable local generation.") }
+    var evidence by remember { mutableStateOf<List<OfflineEvidence>>(emptyList()) }
+    var status by rememberSaveable { mutableStateOf("Ask a question to search bundled guides and downloaded ZIM packs on this device.") }
     var busy by remember { mutableStateOf(false) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                status = "Importing model…"
-                try {
-                    val imported = withContext(Dispatchers.IO) {
-                        val directory = File(context.filesDir, "models").apply { mkdirs() }
-                        val temporary = File(directory, "toadpack-model.litertlm.part")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            temporary.outputStream().buffered().use(input::copyTo)
-                        } ?: error("Unable to read the selected model")
-                        val destination = File(directory, "toadpack-model-${UUID.randomUUID()}.litertlm")
-                        if (!temporary.renameTo(destination)) {
-                            temporary.delete()
-                            error("Unable to store the selected model")
-                        }
-                        destination
+        if (uri != null) scope.launch {
+            status = "Importing model…"
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val directory = File(context.filesDir, "models").apply { mkdirs() }
+                    val temporary = File(directory, "toadpack-model.litertlm.part")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        temporary.outputStream().buffered().use(input::copyTo)
+                    } ?: error("Unable to read the selected model")
+                    val destination = File(directory, "toadpack-model-${UUID.randomUUID()}.litertlm")
+                    if (!temporary.renameTo(destination)) {
+                        temporary.delete()
+                        error("Unable to store the selected model")
                     }
-                    modelPath = imported
-                    modelVersion++
-                    status = "Model imported. Initializing on device…"
-                } catch (error: Exception) {
-                    status = "Model import failed: ${error.message}"
+                    destination
                 }
-            }
+                modelPath = imported
+                modelVersion++
+                status = "Model imported. Initializing on device…"
+            } catch (error: Exception) { status = "Model import failed: ${error.message}" }
         }
     }
 
@@ -136,88 +206,74 @@ fun OfflineAIScreen() {
                 Engine(EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path))
                     .also { it.initialize() }
             }
-            status = "Model ready. Inference runs locally on this device."
-        } catch (error: Exception) {
-            status = "Model initialization failed: ${error.message}"
-        }
+            status = "Local model ready. Search and retrieval remain on this device."
+        } catch (error: Exception) { status = "Model initialization failed: ${error.message}" }
     }
     DisposableEffect(engine) {
         val activeEngine = engine
         onDispose { activeEngine?.close() }
     }
-    val bundledAnswer = groundedAnswer(guides, question)
 
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Offline answer")
-        Text("Use only for non-emergency topics. Do not use generated text for first aid, medical decisions, or urgent safety actions.")
-        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-            Text(if (modelPath == null) "Import local .litertlm model" else "Replace local model")
-        }
-        Text("Gemma 3 1B IT LiteRT-LM builds are a supported model option; models are downloaded separately and retain their own licence terms.")
-        OutlinedTextField(
-            value = sourceTitle,
-            onValueChange = { sourceTitle = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Source title / citation") }
-        )
-        OutlinedTextField(
-            value = sourceText,
-            onValueChange = { sourceText = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Paste offline source text") },
-            minLines = 4
-        )
-        OutlinedTextField(
-            value = question,
-            onValueChange = { question = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Ask a question about that source") }
-        )
-        Button(
-            enabled = !busy && engine != null && question.isNotBlank() && sourceTitle.isNotBlank() && sourceText.isNotBlank(),
-            onClick = {
-                val evidence = retrieveEvidence(sourceText, question)
-                if (evidence == null) {
-                    answer = "No source found. The model was not called."
-                    return@Button
-                }
-                if (isRestrictedModelTopic(question, sourceTitle, sourceText)) {
-                    answer = "Generated answers are disabled for emergency and medical topics. Use a curated guide or contact emergency services."
-                    return@Button
-                }
-                val activeEngine = engine ?: return@Button
-                busy = true
-                answer = ""
-                scope.launch {
-                    try {
-                        answer = withContext(Dispatchers.IO) {
-                            activeEngine.createConversation().use { conversation ->
-                                conversation.sendMessage(
-                                    "Answer the question using only the evidence below. If the evidence does not directly contain the answer, respond exactly: No source found. Do not use outside knowledge. Do not provide emergency, medical, first aid, or other safety instructions.\n\nEvidence:\n$evidence\n\nQuestion: $question"
-                                ).toString()
+    Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Offline answers", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
+        Text("Searches bundled guides and downloaded ZIM packs automatically. No source pasting required. Works offline; packs must already be downloaded.")
+        OutlinedTextField(question, { question = it }, androidx.compose.ui.Modifier.fillMaxWidth(),
+            label = { Text("Ask a question") }, minLines = 2)
+        Button(enabled = !busy && question.isNotBlank(), onClick = {
+            busy = true
+            answer = ""
+            evidence = emptyList()
+            status = "Searching offline guides and packs…"
+            scope.launch {
+                try {
+                    val found = withContext(Dispatchers.IO) { searchOfflineKnowledge(context, guides, question) }
+                    evidence = found
+                    if (found.isEmpty()) {
+                        status = "No matching source found in the guides or downloaded packs. No answer generated."
+                    } else if (isRestrictedModelTopic(question, found.joinToString(" ") { it.title }, found.joinToString(" ") { it.excerpt })) {
+                        status = "Relevant source passages found. For medical and emergency topics, use the cited source directly; generated advice is disabled."
+                    } else {
+                        val activeEngine = engine
+                        if (activeEngine == null) {
+                            status = "Found ${found.size} source passage(s). Import a compatible local model to generate a concise answer; source excerpts are shown below."
+                        } else {
+                            val promptEvidence = found.joinToString("\\n\\n") { "[${it.title} — ${it.source}]\\n${it.excerpt}" }
+                            answer = withContext(Dispatchers.IO) {
+                                activeEngine.createConversation().use { conversation ->
+                                    conversation.sendMessage(
+                                        "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\\n\\nEvidence:\\n$promptEvidence\\n\\nQuestion: $question"
+                                    ).toString()
+                                }
                             }
+                            status = "Answer generated on this device from ${found.size} retrieved passage(s)."
                         }
-                        status = "Answer generated on-device. Source: $sourceTitle"
-                    } catch (error: Exception) {
-                        status = "Local inference failed: ${error.message}"
-                    } finally {
-                        busy = false
+                    }
+                } catch (error: Exception) {
+                    status = "Offline search failed: ${error.message}"
+                } finally { busy = false }
+            }
+        }) { Text(if (busy) "Searching…" else "Search offline sources") }
+        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+            Text(if (modelPath == null) "Add optional local answer model" else "Replace local answer model")
+        }
+        Text("A compatible .litertlm model is optional and downloaded separately. Source search and excerpts work without it.")
+        Text(status, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        if (answer.isNotBlank()) {
+            Text("Answer", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            Text(answer)
+        }
+        if (evidence.isNotEmpty()) {
+            Text("Sources found", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            evidence.forEachIndexed { index, item ->
+                Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
+                    Column(androidx.compose.ui.Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${index + 1}. ${item.title}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        Text("Source: ${item.source}", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                        Text(item.excerpt)
                     }
                 }
             }
-        ) { Text(if (busy) "Generating…" else "Ask offline model") }
-        Text(status)
-        if (answer.isNotBlank()) {
-            Text(answer)
-            if (!answer.startsWith("No source found")) Text("Source: $sourceTitle")
-        }
-        if (question.isNotBlank() && bundledAnswer.guide != null) {
-            Text("Curated emergency guide: ${bundledAnswer.guide.title}")
-            Text(bundledAnswer.excerpt)
-            Text("Source: ${bundledAnswer.guide.source}")
         }
     }
 }
