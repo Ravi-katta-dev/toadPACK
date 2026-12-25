@@ -65,6 +65,7 @@ internal fun filterGuides(guides: List<Guide>, query: String): List<Int> {
 }
 
 internal fun normalizedEmergencyNumber(input: String): String? {
+    if (input.any { it !in '0'..'9' && it !in " +()-." }) return null
     val candidate = input.trim().filter { it in '0'..'9' || it == '+' }
     val digits = candidate.count { it in '0'..'9' }
     if (digits !in 3..15 || ('+' in candidate && !candidate.startsWith("+"))) return null
