@@ -34,7 +34,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 GitHub Actions is split into three workflows:
 
-- **Android CI** (`.github/workflows/android-ci.yml`) runs on relevant pull requests and pushes to `main` or `release/**`. It validates the bundled guide JSON, runs Android lint and unit tests, and compiles the debug APK. It does not receive release signing secrets.
+- **Android CI** (`.github/workflows/android-ci.yml`) runs on relevant pull requests and pushes to `main`. It validates the bundled guide JSON, runs Android lint and unit tests, and compiles the debug APK. It does not receive release signing secrets.
 - **Signed APK release** (`.github/workflows/release-apk.yml`) runs for `v*` tags or manually. It requires all signing secrets, verifies the key alias and resulting APK signature, uploads the APK as a workflow artifact, and publishes a GitHub Release when started by a version tag. A tag must match the app's `versionName` (currently `v0.9.0`).
 - **CodeQL** (`.github/workflows/codeql.yml`) analyzes Kotlin/Java on pull requests, pushes to `main`, manual runs, and a weekly schedule.
 
