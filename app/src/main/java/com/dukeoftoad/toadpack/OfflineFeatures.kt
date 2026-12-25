@@ -315,7 +315,7 @@ fun SharingScreen() {
     val scope = rememberCoroutineScope()
     val running = remember { AtomicBoolean(false) }
     val serverSocket = remember { AtomicReference<java.net.ServerSocket?>(null) }
-    val ip = remember { localIpv4() }
+    var ip by remember { mutableStateOf(localIpv4()) }
     var accessToken by rememberSaveable { mutableStateOf("") }
     var shareAddress by rememberSaveable { mutableStateOf("") }
     var receiveAddress by rememberSaveable { mutableStateOf("") }
@@ -367,7 +367,7 @@ fun SharingScreen() {
                 }, { error -> status = "Server failed: ${error.message}" })
             }
         }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
-        Text(status)
+        StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("not on", true))
         if (shareAddress.isNotBlank()) {
             val qr = remember(shareAddress) {
                 val matrix = QRCodeWriter().encode(shareAddress, BarcodeFormat.QR_CODE, 512, 512)
@@ -405,7 +405,7 @@ fun SharingScreen() {
                 }
             }
         }) { Text("Find packs") }
-        Text(receiveStatus)
+        StatusBanner(receiveStatus, isError = receiveStatus.contains("failed", true) || receiveStatus.contains("could not", true))
         receivedPacks.forEach { fileName ->
             OutlinedButton(onClick = {
                 scope.launch {
