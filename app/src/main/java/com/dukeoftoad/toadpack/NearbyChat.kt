@@ -2,6 +2,8 @@ package com.dukeoftoad.toadpack
 
 import android.Manifest
 import android.os.Build
+import android.content.Context
+import org.json.JSONArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +57,19 @@ private fun nearbyPermissions(): Array<String> = buildList {
 fun NearbyChatScreen() {
     val context = LocalContext.current
     val client = remember { Nearby.getConnectionsClient(context) }
-    val messages = remember { mutableStateListOf<String>() }
+    val historyPrefs = remember { context.getSharedPreferences("nearby_chat", Context.MODE_PRIVATE) }
+    val messages = remember {
+        mutableStateListOf<String>().apply {
+            val saved = runCatching { JSONArray(historyPrefs.getString("history", "[]")) }.getOrNull()
+            if (saved != null) for (i in 0 until saved.length()) add(saved.optString(i))
+        }
+    }
+    fun appendMessage(message: String) {
+        messages += message
+        val saved = JSONArray()
+        messages.takeLast(500).forEach(saved::put)
+        historyPrefs.edit().putString("history", saved.toString()).apply()
+    }
     var connectedEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
     var verificationDigits by rememberSaveable { mutableStateOf("") }
@@ -66,7 +80,7 @@ fun NearbyChatScreen() {
         object : PayloadCallback() {
             override fun onPayloadReceived(endpointId: String, payload: Payload) {
                 val text = payload.asBytes()?.toString(Charsets.UTF_8) ?: return
-                messages += "Peer: $text"
+                appendMessage("Peer: $text")
             }
 
             override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
@@ -150,6 +164,13 @@ fun NearbyChatScreen() {
             }
         }
         Text(status)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Saved messages: ${messages.size}")
+            Button(onClick = {
+                messages.clear()
+                historyPrefs.edit().remove("history").apply()
+            }, enabled = messages.isNotEmpty()) { Text("Clear history") }
+        }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(messages) { Text(it) }
         }
@@ -165,7 +186,7 @@ fun NearbyChatScreen() {
                 val endpoint = connectedEndpoint ?: return@Button
                 client.sendPayload(endpoint, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
                     .addOnSuccessListener {
-                        messages += "You: $text"
+                        appendMessage("You: $text")
                         outgoing = ""
                     }
                     .addOnFailureListener { status = "Message failed: ${it.message}" }
