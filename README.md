@@ -30,9 +30,17 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 gradle :app:assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI uses a repository signing key when all signing secrets are configured. Add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Identify the alias with `keytool -list -keystore release.jks`; encode the keystore with `base64 -w 0 release.jks` (or `base64 release.jks | tr -d '\n'` on macOS) and paste the output directly into the `KEYSTORE_BASE64` secret, never into chat or source control. Without these secrets, CI falls back to the debug key and Android will not accept that APK as an update to a differently signed installation.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions installs Android API 37.1 preview and builds the app on pushes to `main`, pull requests, and manual runs. The app version is `0.9.0`.
+GitHub Actions is split into three workflows:
+
+- **Android CI** (`.github/workflows/android-ci.yml`) runs on relevant pull requests and pushes to `main` or `release/**`. It validates the bundled guide JSON, runs Android lint and unit tests, and compiles the debug APK. It does not receive release signing secrets.
+- **Signed APK release** (`.github/workflows/release-apk.yml`) runs for `v*` tags or manually. It requires all signing secrets, verifies the key alias and resulting APK signature, uploads the APK as a workflow artifact, and publishes a GitHub Release when started by a version tag. A tag must match the app's `versionName` (currently `v0.9.0`).
+- **CodeQL** (`.github/workflows/codeql.yml`) analyzes Kotlin/Java on pull requests, pushes to `main`, manual runs, and a weekly schedule.
+
+For signed APK releases, add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Identify the alias with `keytool -list -keystore release.jks`; encode the keystore with `base64 -w 0 release.jks` (or `base64 release.jks | tr -d '\\n'` on macOS). Paste the encoded value directly into the `KEYSTORE_BASE64` secret, never into chat or source control. The release workflow intentionally fails when a secret is missing instead of silently producing an unusable update APK.
+
+The app version is `0.9.0`.
 
 ## Offline behavior
 
