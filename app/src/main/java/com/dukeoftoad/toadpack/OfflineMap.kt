@@ -235,8 +235,14 @@ fun OfflineMapScreen() {
                     MapDownloadService.reconcile(context)
                     "Saved offline: $size."
                 } else {
-                    MapDownloadService.updateProgress(context, name, done, required, size)
-                    "Downloading in background: $done of ${if (required > 0) required else "…"} resources, $size saved."
+                    MapDownloadService.updateProgress(
+                        context, name, done, required, size, status.isRequiredResourceCountPrecise
+                    )
+                    if (status.isRequiredResourceCountPrecise) {
+                        "Downloading in background: $done of $required resources, $size saved."
+                    } else {
+                        "Downloading in background: $done resources so far; total is still being calculated, $size saved."
+                    }
                 }
             }
             override fun onError(error: OfflineRegionError) {
