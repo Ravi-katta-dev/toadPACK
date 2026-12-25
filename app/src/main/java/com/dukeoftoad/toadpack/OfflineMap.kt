@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +52,12 @@ private fun showPosition(context: Context, map: MapLibreMap) {
 
 @Composable
 fun OfflineMapScreen() {
+    var importing by rememberSaveable { mutableStateOf(false) }
+    if (importing) {
+        BackHandler { importing = false }
+        PmtilesMapScreen()
+        return
+    }
     val context = LocalContext.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var regions by remember { mutableStateOf(emptyList<OfflineRegion>()) }
@@ -154,6 +162,7 @@ fun OfflineMapScreen() {
             }) { Text("My location") }
         }
         Text(message)
+        TextButton({ importing = true }) { Text("Use an imported PMTiles file") }
         Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
             regions.forEach { region ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
