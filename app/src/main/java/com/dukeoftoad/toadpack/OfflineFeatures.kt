@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
@@ -185,7 +186,7 @@ fun OfflineAIScreen() {
     val guides = remember { loadGuides(context) }
     val scope = rememberCoroutineScope()
     var question by rememberSaveable { mutableStateOf("") }
-    var modelPath by rememberSaveable { mutableStateOf<File?>(null) }
+    var modelPath by rememberSaveable { mutableStateOf("") }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
     var answer by rememberSaveable { mutableStateOf("") }
@@ -209,7 +210,7 @@ fun OfflineAIScreen() {
                     }
                     destination
                 }
-                modelPath = imported
+                modelPath = imported.absolutePath
                 modelVersion++
                 status = "Model imported. Initializing on device…"
             } catch (error: Exception) { status = "Model import failed: ${error.message}" }
@@ -218,7 +219,11 @@ fun OfflineAIScreen() {
 
     androidx.compose.runtime.LaunchedEffect(modelPath, modelVersion) {
         engine = null
-        val path = modelPath ?: return@LaunchedEffect
+        val path = modelPath.takeIf { it.isNotBlank() }?.let(::File) ?: return@LaunchedEffect
+        if (!path.isFile) {
+            status = "The imported model file is no longer available. Import it again."
+            return@LaunchedEffect
+        }
         try {
             engine = withContext(Dispatchers.IO) {
                 Engine(EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path))
@@ -234,7 +239,7 @@ fun OfflineAIScreen() {
 
     Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Offline answers", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
+        ScreenHeader("Offline answers", "Search your downloaded knowledge first. Optional local generation stays on this device.")
         Text("Searches bundled guides and downloaded ZIM packs automatically. No source pasting required. Works offline; packs must already be downloaded.")
         OutlinedTextField(question, { question = it }, androidx.compose.ui.Modifier.fillMaxWidth(),
             label = { Text("Ask a question") }, minLines = 2)
@@ -273,7 +278,7 @@ fun OfflineAIScreen() {
             }
         }) { Text(if (busy) "Searching…" else "Search offline sources") }
         Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-            Text(if (modelPath == null) "Add optional local answer model" else "Replace local answer model")
+            Text(if (modelPath.isBlank()) "Add optional local answer model" else "Replace local answer model")
         }
         Text("A compatible .litertlm model is optional and downloaded separately. Source search and excerpts work without it.")
         StatusBanner(status, isError = status.contains("failed", true) || status.contains("could not", true))
@@ -348,8 +353,8 @@ fun SharingScreen() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
-        Text("Nearby pack sharing", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
-        Text("Share downloaded ZIM packs over the same Wi-Fi network. The QR code contains a temporary private address; stop sharing to revoke it.")
+        ScreenHeader("Pack sharing", "Transfer downloaded ZIM packs between devices on the same private Wi-Fi network.")
+        Text("The QR code contains a temporary private address. Stop sharing when the transfer is complete to revoke access.", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = {
             if (running.get()) {
                 stopLibraryServer(running, serverSocket, currentClient) { status = it }
