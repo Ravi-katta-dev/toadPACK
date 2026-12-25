@@ -35,14 +35,16 @@ fun ToolsScreen() {
         }
     }
     var sos by remember { mutableStateOf(false) }
+    var sosStatus by remember { mutableStateOf("") }
     var previousSos by remember { mutableStateOf(false) }
-    Sos(sos) { sos = false }
+    Sos(sos) { sos = false; sosStatus = "The torch is unavailable. Check that your device has a working flash." }
     LaunchedEffect(sos) {
         if (sos || previousSos) notifySosState(context, sos)
         previousSos = sos
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        if (sosStatus.isNotBlank()) StatusBanner(sosStatus, isError = true)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Quick SOS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -146,7 +148,7 @@ private fun Compass() {
             Text(heading?.let { "$it° ${direction.orEmpty()}" } ?: "Reading…", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
             Text(if (trueHeading != null) "TRUE NORTH" else "MAGNETIC NORTH", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text("Hold the phone flat and away from metal. Calibration and nearby magnetic objects can affect accuracy.")
-            Text(locationStatus, style = MaterialTheme.typography.bodySmall)
+            StatusBanner(locationStatus, isError = locationStatus.contains("permission", true) || locationStatus.contains("unavailable", true))
             if (declination == null) {
                 OutlinedButton(onClick = { locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) {
                     Text("Enable true-north correction")
