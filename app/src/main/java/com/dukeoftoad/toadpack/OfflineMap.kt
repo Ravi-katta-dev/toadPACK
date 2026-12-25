@@ -258,8 +258,10 @@ fun OfflineMapScreen() {
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
-            value = placeQuery, onValueChange = { placeQuery = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = placeQuery,
+            onValueChange = { placeQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             label = { Text("Find a place") },
             trailingIcon = {
                 TextButton(enabled = !searching && placeQuery.isNotBlank(), onClick = {
@@ -268,53 +270,99 @@ fun OfflineMapScreen() {
                     scope.launch {
                         try {
                             placeResults = withContext(Dispatchers.IO) { findPlaces(placeQuery.trim()) }
-                            message = if (placeResults.isEmpty()) "No places found. Try a nearby town or landmark." else "Choose a result to move the map."
+                            message = if (placeResults.isEmpty()) "No places found. Try a nearby town or landmark."
+                                else "Choose a result to move the map."
                         } catch (error: Exception) {
-                            message = "Place search failed: ${error.message}"
-                        } finally { searching = false }
+                            message = "Place search failed: ${error.message ?: "check your connection"}"
+                        } finally {
+                            searching = false
+                        }
                     }
                 }) { Text(if (searching) "Searching…" else "Search") }
             }
         )
-        placeResults.take(4).forEach { place ->
-            TextButton(onClick = {
-                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), 13.0))
-                areaName = place.name.substringBefore(",").take(60)
-                placeResults = emptyList()
-            }, modifier = Modifier.fillMaxWidth()) { Text(place.name, maxLines = 2) }
+        placeResults.take(3).forEach { place ->
+            TextButton(
+                onClick = {
+                    map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), 13.0))
+                    areaName = place.name.substringBefore(",").take(60)
+                    placeResults = emptyList()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(place.name, maxLines = 2) }
         }
-        OutlinedTextField(areaName, { areaName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Offline area name") })
-        AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { mapView })
-        Text("Estimated download: ${estimatedTiles} tiles • about ${prettyBytes(estimatedSize)}", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ save() }, enabled = map != null) { Text("Download area") }
-            OutlinedButton({
-                permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            }) { Text("My location") }
-        }
-        StatusBanner(message, isError = message.startsWith("Could not") || message.startsWith("Download error") || message.startsWith("Place search failed") || message.startsWith("This area exceeds") || message.startsWith("Estimated"))
-        Text("Saved areas", style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
-            regions.forEach { region ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(displayName(region), Modifier.weight(1f), maxLines = 2)
-                    TextButton({
-                        region.definition.bounds?.let { map?.moveCamera(CameraUpdateFactory.newLatLngBounds(it, 0)) }
-                    }) { Text("Show") }
-                    TextButton({ start(region) }) { Text("Resume / retry") }
-                    TextButton({
-                        region.setObserver(null)
-                        region.setDownloadState(OfflineRegion.STATE_INACTIVE)
-                        MapDownloadService.reconcile(context)
-                        region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
-                            override fun onDelete() { refresh(); message = "Deleted ${displayName(region)}." }
-                            override fun onError(error: String) { message = "Could not delete area: $error" }
-                        })
-                    }) { Text("Delete") }
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().height(260.dp),
+            factory = { mapView }
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = areaName,
+                onValueChange = { areaName = it.take(60) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Offline area name") }
+            )
+            Text(
+                "Estimated download: $estimatedTiles tiles • about ${prettyBytes(estimatedSize)}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { save() }, enabled = map != null && !searching) {
+                    Text("Download area")
+                }
+                OutlinedButton(onClick = {
+                    permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text("My location") }
+            }
+            StatusBanner(
+                message,
+                isError = message.startsWith("Could not") || message.startsWith("Download error") ||
+                    message.startsWith("Place search failed") || message.startsWith("This area exceeds") ||
+                    message.startsWith("Estimated")
+            )
+            Text("Saved areas", style = MaterialTheme.typography.titleMedium)
+            if (regions.isEmpty()) {
+                Text("No saved areas yet. Search for a place, frame the map, name it, then download it.")
+            } else {
+                regions.forEach { region ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(displayName(region), style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = {
+                                    region.definition.bounds?.let { bounds ->
+                                        map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 24))
+                                    }
+                                }) { Text("Show") }
+                                TextButton(onClick = { start(region) }) { Text("Resume / retry") }
+                                TextButton(onClick = {
+                                    region.setObserver(null)
+                                    region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                    MapDownloadService.reconcile(context)
+                                    region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+                                        override fun onDelete() {
+                                            refresh()
+                                            message = "Deleted ${displayName(region)}."
+                                        }
+                                        override fun onError(error: String) {
+                                            message = "Could not delete area: $error"
+                                        }
+                                    })
+                                }) { Text("Delete") }
+                            }
+                        }
+                    }
                 }
             }
+            Text(
+                "Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors; tiles by OpenFreeMap.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(onClick = { importing = true }) { Text("Use an imported PMTiles file") }
         }
-        Text("Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors, tiles by OpenFreeMap.")
-        TextButton({ importing = true }) { Text("Use an imported PMTiles file") }
     }
 }
