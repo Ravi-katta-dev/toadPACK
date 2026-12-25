@@ -27,7 +27,6 @@
             <meta-data android:name="android.service.quicksettings.TILE_TITLE" android:value="toadPACK Torch" />
         </service>
         <service android:name=".MapDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
-        <service android:name=".DownloadNotificationService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
