@@ -257,6 +257,7 @@ fun OfflineMapScreen() {
 
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Offline maps", style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(
             value = placeQuery,
             onValueChange = { placeQuery = it },
