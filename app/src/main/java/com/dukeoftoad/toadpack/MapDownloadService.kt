@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.IBinder
 import org.maplibre.android.offline.OfflineManager
 import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionStatus
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class MapDownloadService : Service() {
     override fun onCreate() {
@@ -69,8 +72,27 @@ class MapDownloadService : Service() {
             runCatching {
                 OfflineManager.getInstance(app).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
                     override fun onList(offlineRegions: Array<OfflineRegion>?) {
-                        val hasActiveDownloads = offlineRegions.orEmpty().any { it.getDownloadState() == OfflineRegion.STATE_ACTIVE }
-                        if (hasActiveDownloads) start(app) else stop(app)
+                        val regions = offlineRegions.orEmpty()
+                        if (regions.isEmpty()) {
+                            stop(app)
+                            return
+                        }
+                        val pending = AtomicInteger(regions.size)
+                        val hasActive = AtomicBoolean(false)
+                        fun finishedOne() {
+                            if (pending.decrementAndGet() == 0) {
+                                if (hasActive.get()) start(app) else stop(app)
+                            }
+                        }
+                        regions.forEach { region ->
+                            region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+                                override fun onStatus(status: OfflineRegionStatus) {
+                                    if (status.downloadState == OfflineRegion.STATE_ACTIVE) hasActive.set(true)
+                                    finishedOne()
+                                }
+                                override fun onError(error: String) { finishedOne() }
+                            })
+                        }
                     }
 
                     override fun onError(error: String) {
