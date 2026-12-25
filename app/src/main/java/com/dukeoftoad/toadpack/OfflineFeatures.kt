@@ -25,7 +25,6 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 internal data class GroundedAnswer(val guide: Guide?, val excerpt: String)
@@ -78,40 +77,61 @@ fun OfflineAIScreen() {
 }
 
 private fun localIpv4(): String? = NetworkInterface.getNetworkInterfaces().asSequence()
+    .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
     .flatMap { it.inetAddresses.asSequence() }
     .filterIsInstance<Inet4Address>()
     .map { it.hostAddress }
-    .firstOrNull { it != "127.0.0.1" }
+    .firstOrNull()
+
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 @Composable
 fun SharingScreen() {
     val context = LocalContext.current
-    val running = remember { AtomicBoolean(false) }
-    val ip = remember { localIpv4() }
-    var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
+    var server by remember { mutableStateOf<ServerSocket?>(null) }
+    var status by remember { mutableStateOf("Server stopped") }
+
+    fun start() {
+        val ip = localIpv4()
+        if (ip == null) {
+            status = "Join a Wi-Fi network or turn on your hotspot first."
+            return
+        }
+        runCatching { ServerSocket(8099) }.onSuccess { socket ->
+            server = socket
+            status = "Server running at http://$ip:8099"
+            thread(name = "toadpack-http") {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: continue
+                    thread { runCatching { serveOne(context, client) } }
+                }
+            }
+        }.onFailure { status = "Server error: ${it.message}" }
+    }
+
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) start() else status = "Local network permission is needed to share." }
+
+    // Closes the socket on Stop and when leaving the screen.
+    androidx.compose.runtime.DisposableEffect(server) {
+        val current = server
+        onDispose { current?.close() }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Offline sharing")
-        Text("Share downloaded ZIM packs with another device over the local Wi-Fi network.")
+        Text("Share downloaded ZIM packs while this screen is open. Anyone on the same network can download them.")
         androidx.compose.material3.Button({
-            if (running.compareAndSet(false, true)) {
-                status = "Starting…"
-                thread(name = "toadpack-http") {
-                    runCatching {
-                        val server = ServerSocket(8099)
-                        while (running.get()) {
-                            val socket: Socket = server.accept()
-                            serveOne(context, socket)
-                        }
-                        server.close()
-                    }.onFailure { status = "Server error: ${it.message}" }
-                }
-                status = "Server running at http://$ip:8099"
-            } else {
-                running.set(false)
+            if (server != null) {
+                server = null
                 status = "Server stopped"
-            }
-        }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
+            } else if (android.os.Build.VERSION.SDK_INT >= 37 &&
+                context.checkSelfPermission(LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                permission.launch(LOCAL_NETWORK)
+            } else start()
+        }) { Text(if (server != null) "Stop sharing" else "Start sharing") }
         Text(status)
     }
 }
@@ -123,7 +143,7 @@ private fun serveOne(context: Context, socket: Socket) {
         val output = connection.getOutputStream()
         val path = request.substringAfter(" ").substringBefore(" ").removePrefix("/")
         val files = context.getExternalFilesDir(null)?.listFiles().orEmpty()
-            .filter { it.name.endsWith(".zim") }
+            .filter { it.name.endsWith(".zim") && (downloads(context)[it.name] ?: 8) == 8 } // 8 = successful
 
         if (path.isEmpty()) {
             val html = buildString {

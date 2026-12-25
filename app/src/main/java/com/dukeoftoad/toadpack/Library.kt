@@ -76,8 +76,20 @@ private fun downloadStatus(status: Int?): String = when (status) {
     else -> "Unknown"
 }
 
+// Drops DownloadManager's record too, so the pack can be downloaded again.
+private fun forget(context: Context, file: String) {
+    val manager = context.getSystemService(DownloadManager::class.java)
+    manager.query(DownloadManager.Query()).use { c ->
+        while (c.moveToNext()) {
+            if (c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == file) {
+                manager.remove(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)))
+            }
+        }
+    }
+}
+
 // File name to DownloadManager status.
-private fun downloads(context: Context): Map<String, Int> = buildMap {
+internal fun downloads(context: Context): Map<String, Int> = buildMap {
     context.getSystemService(DownloadManager::class.java).query(DownloadManager.Query()).use { c ->
         while (c.moveToNext()) {
             put(
@@ -118,7 +130,8 @@ fun LibraryScreen() {
                 Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${file.name}\n${file.length() / 1_000_000} MB", modifier = Modifier.weight(1f))
                     TextButton({
-                        if (file.delete()) {
+                        forget(context, file.name)
+                        if (!file.exists() || file.delete()) {
                             message = "Removed ${file.name}"
                             state = downloads(context)
                         } else {
@@ -141,8 +154,9 @@ fun LibraryScreen() {
                         val file = url.substringAfterLast('/')
                         val status = downloads(context)[file]
                         if (status == DownloadManager.STATUS_SUCCESSFUL || files.any { it.name == file }) "Already added: $file"
-                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING) "Already downloading: $file"
+                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) "Already downloading: $file"
                         else {
+                            forget(context, file)
                             download(context, url)
                             "Downloading $file. See the notification for progress."
                         }
