@@ -76,9 +76,10 @@ fun NearbyChatScreen() {
     var connectedEndpoint by remember { mutableStateOf<String?>(null) }
     var pendingEndpoint by remember { mutableStateOf<String?>(null) }
     var verificationDigits by remember { mutableStateOf("") }
+    var requestingEndpoint by remember { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableStateOf("Start discovery to find a nearby toadPACK device.") }
     var outgoing by rememberSaveable { mutableStateOf("") }
-    var discovering by rememberSaveable { mutableStateOf(false) }
+    var discovering by remember { mutableStateOf(false) }
 
     val payloadCallback = remember {
         object : PayloadCallback() {
@@ -94,6 +95,7 @@ fun NearbyChatScreen() {
         object : ConnectionLifecycleCallback() {
             override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
                 pendingEndpoint = endpointId
+                requestingEndpoint = null
                 verificationDigits = info.authenticationDigits
                 status = "Verify the same code on both devices before accepting."
             }
@@ -107,11 +109,13 @@ fun NearbyChatScreen() {
                 } else {
                     status = "Connection failed: ${resolution.status.statusCode}"
                     pendingEndpoint = null
+                    requestingEndpoint = null
                 }
             }
 
             override fun onDisconnected(endpointId: String) {
                 if (connectedEndpoint == endpointId) connectedEndpoint = null
+                if (pendingEndpoint == endpointId) pendingEndpoint = null
                 status = "Peer disconnected."
             }
         }
@@ -119,14 +123,15 @@ fun NearbyChatScreen() {
     val discoveryCallback = remember(client, lifecycleCallback) {
         object : EndpointDiscoveryCallback() {
             override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-                if (connectedEndpoint == null && pendingEndpoint == null) {
-                    status = "Found ${info.endpointName}; requesting a verified connection."
+                if (connectedEndpoint == null && pendingEndpoint == null && requestingEndpoint == null) {
+                    requestingEndpoint = endpointId
+                    status = "Found ${info.endpointName}; check the verification code before accepting."
                     client.requestConnection("toadPACK", endpointId, lifecycleCallback)
-                        .addOnFailureListener { status = "Could not request connection: ${it.message}" }
+                        .addOnFailureListener { requestingEndpoint = null; status = "Could not request connection: ${it.message}" }
                 }
             }
 
-            override fun onEndpointLost(endpointId: String) = Unit
+            override fun onEndpointLost(endpointId: String) { if (requestingEndpoint == endpointId) requestingEndpoint = null }
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(
