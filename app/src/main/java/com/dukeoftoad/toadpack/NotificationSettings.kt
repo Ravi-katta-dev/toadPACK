@@ -186,5 +186,16 @@ internal fun NotificationSettingsScreen() {
                 }
             }
         }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Library file downloads", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Knowledge-pack and safety-reference files use Android DownloadManager. Android posts their progress and completion notifications through its own Downloads service; those notices are not controlled by toadPACK's channels.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
