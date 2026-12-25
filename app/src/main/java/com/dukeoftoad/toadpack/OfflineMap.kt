@@ -53,14 +53,19 @@ private fun hasLocation(context: Context) =
 
 @SuppressLint("MissingPermission")
 private fun showPosition(context: Context, map: MapLibreMap) {
-    val style = map.style ?: return
     if (!hasLocation(context)) return
-    map.locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
-    map.locationComponent.isLocationComponentEnabled = true
-    map.locationComponent.cameraMode = CameraMode.TRACKING
-    val manager = context.getSystemService(LocationManager::class.java)
-    manager.getProviders(true).firstNotNullOfOrNull { manager.getLastKnownLocation(it) }?.let {
-        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
+    runCatching {
+        val style = map.style ?: return
+        map.locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        map.locationComponent.isLocationComponentEnabled = true
+        map.locationComponent.cameraMode = CameraMode.TRACKING
+        val manager = context.getSystemService(LocationManager::class.java)
+        val latest = manager.getProviders(true)
+            .mapNotNull { provider -> manager.getLastKnownLocation(provider) }
+            .maxByOrNull { it.time }
+        latest?.let {
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
+        }
     }
 }
 
