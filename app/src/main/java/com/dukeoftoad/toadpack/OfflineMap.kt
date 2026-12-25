@@ -146,7 +146,7 @@ fun OfflineMapScreen() {
                     map = m
                     m.addOnCameraIdleListener {
                         val bounds = m.projection.visibleRegion.latLngBounds
-                        val minZoom = m.cameraPosition.zoom.toInt().coerceAtLeast(10)
+                        val minZoom = m.cameraPosition.zoom.toInt().coerceIn(10, 15)
                         val count = estimateTiles(bounds, minZoom, 15)
                         estimatedTiles = count
                         estimatedSize = count * ESTIMATED_BYTES_PER_TILE
@@ -206,7 +206,7 @@ fun OfflineMapScreen() {
             message = "Zoom in to at least city level before saving."
             return
         }
-        val zoom = cameraZoom.toInt()
+        val zoom = cameraZoom.toInt().coerceIn(10, 15)
         val bounds = m.projection.visibleRegion.latLngBounds
         val count = estimateTiles(bounds, zoom, 15)
         estimatedTiles = count
