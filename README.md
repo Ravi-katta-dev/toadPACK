@@ -5,6 +5,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 ## Included
 
 - Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source attribution
+- In-app Safety sources catalog with online NFPA, Ready.gov, and CDC references; DownloadManager saves PDF/HTML copies for offline viewing
 - Configurable emergency dialer number (defaults to 112; opens the system dialer for confirmation)
 
 - Searchable, source-attributed offline emergency guides
