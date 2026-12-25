@@ -66,6 +66,7 @@ jobs:
           :app:lintDebug
           :app:testDebugUnitTest
           :app:assembleDebug
+          :app:assembleRelease
 
       - name: Upload Android test and lint reports
         if: always() && hashFiles('app/build/reports/**') != ''
