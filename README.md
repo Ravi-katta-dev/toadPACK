@@ -10,6 +10,8 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - Full-text search in ZIM packs that include a full-text index, with title-search fallback
 - Persistent article bookmarks that reopen the saved article in its offline pack
 - Configurable emergency dialer number (defaults to 112; opens the system dialer for confirmation)
+- Android 13+ runtime notification permission request and an emergency-alert notification channel for SOS start/stop events
+- Quick Settings `toadPACK Torch` tile for toggling the device flashlight without opening the app
 
 - Searchable, source-attributed offline emergency guides
 - Permanent emergency dialer shortcut
