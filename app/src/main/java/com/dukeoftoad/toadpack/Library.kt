@@ -91,27 +91,47 @@ private val packs = listOf(
 
 // Asks the Kiwix catalog for the current file, taking the smallest variant.
 private fun latestUrl(name: String): String {
+    require(name.matches(Regex("[a-z0-9_]+"))) { "Invalid pack catalogue name." }
+    val connection = URL("https://library.kiwix.org/catalog/v2/entries?name=$name&count=20")
+        .openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 10_000
+    connection.readTimeout = 20_000
     val links = mutableListOf<Pair<Long, String>>()
-    URL("https://library.kiwix.org/catalog/v2/entries?name=$name&count=20").openStream().use { input ->
-        val p = Xml.newPullParser()
-        p.setInput(input, null)
-        while (p.next() != XmlPullParser.END_DOCUMENT) {
-            if (p.eventType == XmlPullParser.START_TAG && p.name == "link" &&
-                p.getAttributeValue(null, "type") == "application/x-zim"
-            ) {
-                val size = p.getAttributeValue(null, "length")?.toLongOrNull() ?: Long.MAX_VALUE
-                links += size to p.getAttributeValue(null, "href").removeSuffix(".meta4")
+    try {
+        require(connection.responseCode in 200..299) { "Kiwix catalogue returned HTTP ${connection.responseCode}." }
+        connection.inputStream.use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, null)
+            while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "link" &&
+                    parser.getAttributeValue(null, "type") == "application/x-zim"
+                ) {
+                    val href = parser.getAttributeValue(null, "href") ?: continue
+                    val parsed = Uri.parse(href)
+                    if (parsed.scheme != "https" || parsed.host.isNullOrBlank()) continue
+                    val size = parser.getAttributeValue(null, "length")?.toLongOrNull() ?: Long.MAX_VALUE
+                    links += size to href.removeSuffix(".meta4")
+                }
             }
         }
+    } finally {
+        connection.disconnect()
     }
     return links.minByOrNull { it.first }?.second ?: error("Pack not found in catalog")
 }
 
-// DownloadManager handles retries, resuming and the progress notification.
+// DownloadManager owns the transfer and its system notification.
 private fun download(context: Context, url: String) {
-    val file = url.substringAfterLast('/')
-    val request = DownloadManager.Request(Uri.parse(url))
+    val uri = Uri.parse(url)
+    require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Pack downloads must use HTTPS." }
+    val file = uri.lastPathSegment.orEmpty()
+    require(file.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.zim", RegexOption.IGNORE_CASE))) {
+        "The catalogue returned an invalid pack filename."
+    }
+    forget(context, file)
+    val request = DownloadManager.Request(uri)
         .setTitle(file)
+        .setDescription("Downloading an offline knowledge pack")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, null, file)
     context.getSystemService(DownloadManager::class.java).enqueue(request)
@@ -229,7 +249,7 @@ fun LibraryScreen() {
                 }
             }
         }
-        items(files) { file ->
+        items(files, key = { it.name }) { file ->
             Card(Modifier.fillMaxWidth().clickable { open = file }) {
                 Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${file.name}\n${file.length() / 1_000_000} MB", modifier = Modifier.weight(1f))
@@ -276,7 +296,7 @@ fun LibraryScreen() {
                                     "Opening ${source.fileName}"
                                 } else if (inProgress && info != null) {
                                     context.getSystemService(DownloadManager::class.java).remove(info.id)
-                                    "Paused ${source.fileName}. Retry restarts the download."
+                                    "Canceled ${source.fileName}. Choose Download to start it again."
                                 } else {
                                     forget(context, source.fileName)
                                     downloadSource(context, source)
@@ -286,7 +306,7 @@ fun LibraryScreen() {
                                 "Could not open or download source: ${e.message}"
                             }
                             state = downloads(context)
-                        }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Pause" else if (status == DownloadManager.STATUS_FAILED) "Retry" else "Download") }
+                        }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Cancel" else if (status == DownloadManager.STATUS_FAILED) "Retry" else "Download") }
                         TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))) }) {
                             Text("View online")
                         }
@@ -316,7 +336,7 @@ fun LibraryScreen() {
                 }
             }, Modifier.fillMaxWidth()) { Text(label) }
         }
-        item { Text(message) }
+        if (message.isNotBlank()) item { StatusBanner(message, isError = message.startsWith("Could not") || message.startsWith("The offline pack")) }
     }
 }
 
