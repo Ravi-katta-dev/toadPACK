@@ -89,9 +89,16 @@ class MapDownloadService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        fun updateProgress(context: Context, areaName: String, completed: Long, required: Long, savedSize: String) {
+        fun updateProgress(
+            context: Context,
+            areaName: String,
+            completed: Long,
+            required: Long,
+            savedSize: String,
+            requiredIsPrecise: Boolean
+        ) {
             val app = context.applicationContext
-            val knownTotal = required > 0L
+            val knownTotal = required > 0L && requiredIsPrecise
             val percent = if (knownTotal) ((completed * 100L) / required).toInt().coerceIn(0, 100) else 0
             val detail = if (knownTotal) "$completed of $required resources • $savedSize saved"
                 else "$completed resources • $savedSize saved"
