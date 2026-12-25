@@ -370,24 +370,96 @@ fun LibraryScreen() {
 
 private fun url(path: String) = BASE + Uri.encode(path, "/")
 
+private fun searchZimArchive(archive: Archive, query: String, fullText: Boolean): List<Pair<String, String>> =
+    runCatching {
+        if (fullText && archive.hasFulltextIndex()) {
+            val queryObject = Query(query)
+            val searcher = Searcher(archive)
+            try {
+                val search = searcher.search(queryObject)
+                try {
+                    val found = search.getResults(0, 20)
+                    try {
+                        buildList {
+                            while (size < 20 && found.hasNext()) {
+                                val entry = found.next()
+                                add(entry.title to entry.path)
+                            }
+                        }
+                    } finally {
+                        found.dispose()
+                    }
+                } finally {
+                    search.dispose()
+                }
+            } finally {
+                searcher.dispose()
+                queryObject.dispose()
+            }
+        } else {
+            val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
+            try {
+                buildList {
+                    while (size < 20 && found.hasNext()) {
+                        val entry = found.next()
+                        add(entry.title to entry.path)
+                    }
+                }
+            } finally {
+                found.dispose()
+            }
+        }
+    }.getOrDefault(emptyList())
+
 @Composable
-private fun Reader(file: File, initialPath: String? = null, onBookmark: (String, String) -> Unit = { _, _ -> }, isBookmarked: (String) -> Boolean = { false }) {
+private fun Reader(
+    file: File,
+    initialPath: String? = null,
+    onBookmark: (String, String) -> Unit = { _, _ -> },
+    isBookmarked: (String) -> Boolean = { false }
+) {
     val context = LocalContext.current
-    val archive = remember(file) {
-        runCatching {
-            JNIKiwix(context.applicationContext) // loads the native libraries
-            Archive(file.path)
-        }.getOrNull()
+    var archive by remember(file) { mutableStateOf<Archive?>(null) }
+    var archiveLoading by remember(file) { mutableStateOf(true) }
+
+    LaunchedEffect(file) {
+        archiveLoading = true
+        val opened = withContext(Dispatchers.IO) {
+            runCatching {
+                JNIKiwix(context.applicationContext)
+                Archive(file.path)
+            }
+        }
+        archive = opened.getOrNull()
+        archiveLoading = false
     }
-    if (archive == null) {
-        Text("Cannot open ${file.name}. The file may be damaged.")
+
+    val activeArchive = archive
+    if (activeArchive == null) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            if (archiveLoading) {
+                CircularProgressIndicator()
+                Text("Opening ${file.name}…")
+            } else {
+                EmptyStateCard("Could not open this pack", "The ZIM file may be damaged or incomplete. Remove it and download it again.")
+            }
+        }
         return
     }
-    var query by remember { mutableStateOf("") }
-    var fullText by remember { mutableStateOf(archive.hasFulltextIndex()) }
-    var web by remember { mutableStateOf<WebView?>(null) }
-    var currentPath by remember { mutableStateOf(initialPath.orEmpty()) }
-    DisposableEffect(archive) {
+
+    var query by remember(activeArchive) { mutableStateOf("") }
+    var fullText by remember(activeArchive) { mutableStateOf(activeArchive.hasFulltextIndex()) }
+    var web by remember(activeArchive) { mutableStateOf<WebView?>(null) }
+    var currentPath by remember(activeArchive) { mutableStateOf(initialPath.orEmpty()) }
+    var results by remember(activeArchive) { mutableStateOf(emptyList<Pair<String, String>>()) }
+    var searching by remember(activeArchive) { mutableStateOf(false) }
+    var canGoBack by remember(activeArchive) { mutableStateOf(false) }
+
+    DisposableEffect(activeArchive) {
         onDispose {
             web?.apply {
                 stopLoading()
@@ -395,87 +467,133 @@ private fun Reader(file: File, initialPath: String? = null, onBookmark: (String,
                 removeAllViews()
                 destroy()
             }
+            activeArchive.dispose()
         }
     }
-    val results = remember(query, fullText) {
-        if (query.isBlank()) emptyList() else runCatching {
-            if (fullText && archive.hasFulltextIndex()) {
-                val queryObject = Query(query)
-                val searcher = Searcher(archive)
-                try {
-                    val search = searcher.search(queryObject)
-                    try {
-                        val found = search.getResults(0, 20)
-                        try {
-                            buildList { while (size < 20 && found.hasNext()) { val entry = found.next(); add(entry.title to entry.path) } }
-                        } finally {
-                            found.dispose()
-                        }
-                    } finally {
-                        search.dispose()
-                    }
-                } finally {
-                    searcher.dispose()
-                    queryObject.dispose()
-                }
-            } else {
-                val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
-                buildList { while (size < 20 && found.hasNext()) found.next().let { add(it.title to it.path) } }
+
+    LaunchedEffect(activeArchive, query, fullText) {
+        if (query.isBlank()) {
+            results = emptyList()
+            searching = false
+        } else {
+            searching = true
+            results = withContext(Dispatchers.IO) {
+                searchZimArchive(activeArchive, query.trim(), fullText)
             }
-        }.getOrDefault(emptyList())
+            searching = false
+        }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ScreenHeader("Offline reader", file.name)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (fullText) "Search article text" else "Search titles") })
-        if (archive.hasFulltextIndex()) {
+        OutlinedTextField(
+            query,
+            { query = it },
+            Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(if (fullText) "Search article text" else "Search titles") }
+        )
+        if (activeArchive.hasFulltextIndex()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Full-text index available", style = MaterialTheme.typography.labelSmall)
-                TextButton(onClick = { fullText = !fullText }) { Text(if (fullText) "Use title search" else "Use full-text search") }
+                TextButton(onClick = { fullText = !fullText }) {
+                    Text(if (fullText) "Use title search" else "Use full-text search")
+                }
             }
-        } else Text("This pack has no full-text index; title search is available.", style = MaterialTheme.typography.labelSmall)
-        if (query.isNotBlank() && results.isEmpty()) {
-            Text("No matching articles in this pack. Try another title or search phrase.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(
+                "This pack has no full-text index; title search is available.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        results.forEach { (title, path) ->
-            Text(title, Modifier.fillMaxWidth().clickable { currentPath = path; web?.loadUrl(url(path)); query = "" }.padding(12.dp))
+        if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!searching && query.isNotBlank() && results.isEmpty()) {
+            Text(
+                "No matching articles in this pack. Try another title or search phrase.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (results.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(results) { (title, path) ->
+                    TextButton(
+                        onClick = {
+                            currentPath = path
+                            web?.loadUrl(url(path))
+                            query = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(title, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                    }
+                }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { if (currentPath.isNotBlank()) onBookmark(currentPath, web?.title?.takeIf { it.isNotBlank() } ?: currentPath) }, enabled = currentPath.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    if (currentPath.isNotBlank()) {
+                        onBookmark(currentPath, web?.title?.takeIf { it.isNotBlank() } ?: currentPath)
+                    }
+                },
+                enabled = currentPath.isNotBlank()
+            ) {
                 Text(if (isBookmarked(currentPath)) "Bookmarked" else "Bookmark")
             }
         }
-        var canGoBack by remember { mutableStateOf(false) }
         BackHandler(canGoBack) { web?.goBack() }
-        AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = {
-            WebView(it).apply {
-                settings.javaScriptEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.domStorageEnabled = false
-                settings.mediaPlaybackRequiresUserGesture = true
-                webViewClient = object : WebViewClient() {
-                    override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
-                        canGoBack = view.canGoBack()
-                        currentPath = Uri.parse(u).path.orEmpty().removePrefix("/")
-                    }
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            factory = { viewContext ->
+                WebView(viewContext).apply {
+                    settings.javaScriptEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.domStorageEnabled = false
+                    settings.mediaPlaybackRequiresUserGesture = true
+                    webViewClient = object : WebViewClient() {
+                        override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
+                            canGoBack = view.canGoBack()
+                            currentPath = Uri.parse(u).path.orEmpty().removePrefix("/")
+                        }
 
-                    // Serve everything from the ZIM file; nothing goes to the network.
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                        if (request.url.scheme != "https" || request.url.host != "zim.local") {
-                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream("Network access blocked".toByteArray()))
-                        }
-                        val path = request.url.path.orEmpty().removePrefix("/")
-                        return runCatching {
-                            val item = archive.getEntryByPath(path).getItem(true)
-                            WebResourceResponse(item.mimetype.substringBefore(';'), "utf-8", ByteArrayInputStream(item.data.data))
-                        }.getOrElse {
-                            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream("Not in this pack".toByteArray()))
+                        // Serve article resources only from this local ZIM archive.
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                            if (request.url.scheme != "https" || request.url.host != "zim.local") {
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    ByteArrayInputStream("Network access blocked".toByteArray())
+                                )
+                            }
+                            val articlePath = request.url.path.orEmpty().removePrefix("/")
+                            return runCatching {
+                                val item = activeArchive.getEntryByPath(articlePath).getItem(true)
+                                WebResourceResponse(
+                                    item.mimetype.substringBefore(';'),
+                                    "utf-8",
+                                    ByteArrayInputStream(item.data.data)
+                                )
+                            }.getOrElse {
+                                WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    ByteArrayInputStream("Not in this pack".toByteArray())
+                                )
+                            }
                         }
                     }
+                    web = this
+                    val startPath = initialPath?.takeIf { it.isNotBlank() }
+                        ?: runCatching { activeArchive.mainEntry.getItem(true).path }.getOrNull()
+                    if (!startPath.isNullOrBlank()) loadUrl(url(startPath))
                 }
-                runCatching { loadUrl(url(initialPath ?: archive.mainEntry.getItem(true).path)) }
-                web = this
             }
-        })
+        )
     }
 }
