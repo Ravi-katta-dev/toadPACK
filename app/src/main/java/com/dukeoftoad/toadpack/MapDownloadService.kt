@@ -19,10 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class MapDownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL, "Offline map downloads", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
+        ToadNotifications.createChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,7 +75,7 @@ class MapDownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val CHANNEL = "toadpack_map_downloads"
+        private const val CHANNEL = ToadNotifications.MAPS_CHANNEL
         private const val NOTIFICATION_ID = 7302
         private const val TIMEOUT_NOTIFICATION_ID = 7303
         private val stateGeneration = AtomicInteger(0)
