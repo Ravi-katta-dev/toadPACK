@@ -9,8 +9,8 @@ android {
         applicationId = "com.dukeoftoad.toadpack"
         minSdk = 29
         targetSdk = 37
-        // Each CI run gets a higher code, so Android accepts it as an update.
-        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
+        // Keep new release-workflow codes above the former unified workflow's 100+run-number range.
+        versionCode = 100_000 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
         versionName = "0.9.0"
         ndk { abiFilters += "arm64-v8a" }
     }
