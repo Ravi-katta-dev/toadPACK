@@ -263,7 +263,7 @@ fun LibraryScreen() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(source.title, style = MaterialTheme.typography.titleMedium)
                     Text(source.publisher, style = MaterialTheme.typography.bodySmall)
-                    Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium)
+                    Text(if (refreshProgress >= 0) downloadStatus(status) else "", style = MaterialTheme.typography.labelMedium)
                     if (info != null && info.total > 0 && info.status != DownloadManager.STATUS_SUCCESSFUL) {
                         LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         Text("${info.downloaded / 1024} KB / ${info.total / 1024} KB", style = MaterialTheme.typography.labelSmall)
