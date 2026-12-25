@@ -21,8 +21,6 @@ class TorchTileService : TileService() {
 
         override fun onTorchModeUnavailable(cameraId: String) {
             if (cameraId == flashCameraId) {
-                getSharedPreferences("torch_control", MODE_PRIVATE)
-                    .edit().putBoolean("actual_on", false).apply()
                 qsTile?.state = Tile.STATE_UNAVAILABLE
                 qsTile?.updateTile()
             }
