@@ -79,9 +79,10 @@ class MapDownloadService : Service() {
                         }
                         val pending = AtomicInteger(regions.size)
                         val hasActive = AtomicBoolean(false)
+                        val statusFailed = AtomicBoolean(false)
                         fun finishedOne() {
                             if (pending.decrementAndGet() == 0) {
-                                if (hasActive.get()) start(app) else stop(app)
+                                if (hasActive.get()) start(app) else if (!statusFailed.get()) stop(app)
                             }
                         }
                         regions.forEach { region ->
@@ -90,7 +91,7 @@ class MapDownloadService : Service() {
                                     if (status.downloadState == OfflineRegion.STATE_ACTIVE) hasActive.set(true)
                                     finishedOne()
                                 }
-                                override fun onError(error: String) { finishedOne() }
+                                override fun onError(error: String) { statusFailed.set(true); finishedOne() }
                             })
                         }
                     }
