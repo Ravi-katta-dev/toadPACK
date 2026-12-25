@@ -162,22 +162,28 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                 } else {
                     terms.take(4).forEach { term ->
                         val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
-                        var count = 0
-                        while (found.hasNext() && count++ < 2) {
-                            val entry = found.next()
-                            val item = archive.getEntryByPath(entry.path).getItem(true)
-                            val html = String(item.data.data, Charsets.UTF_8)
-                            val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
-                                android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
-                            } else {
-                                @Suppress("DEPRECATION")
-                                android.text.Html.fromHtml(html).toString()
-                            }.replace(Regex("\\s+"), " ").trim()
-                            if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                        try {
+                            var count = 0
+                            while (found.hasNext() && count++ < 2) {
+                                val entry = found.next()
+                                val item = archive.getEntryByPath(entry.path).getItem(true)
+                                val html = String(item.data.data, Charsets.UTF_8)
+                                val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                    android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    android.text.Html.fromHtml(html).toString()
+                                }.replace(Regex("\\s+"), " ").trim()
+                                if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                            }
+                        } finally {
+                            found.dispose()
                         }
                     }
                 }
             }
+        } finally {
+            archive.dispose()
         }
     return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
 }
