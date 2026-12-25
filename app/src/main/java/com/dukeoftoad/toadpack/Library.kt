@@ -230,10 +230,20 @@ fun LibraryScreen() {
     }
     val storageBytes = files.sumOf { it.length() }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Library", style = MaterialTheme.typography.headlineMedium) }
-        item { Text("Offline packs: ${files.size}  •  ${storageBytes / 1_000_000} MB stored") }
-        item { Text("Bookmarks", style = MaterialTheme.typography.titleLarge) }
-        if (bookmarks.isEmpty()) item { Text("No bookmarks yet. Open an article and tap Bookmark.") }
+        item { ScreenHeader("Library", "Your saved knowledge packs, reading list, and trusted safety references.") }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("${files.size} offline packs", style = MaterialTheme.typography.titleMedium)
+                        Text("${storageBytes / 1_000_000} MB stored", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("ON DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        item { SectionHeader("Bookmarks", "Pick up where you left off in an offline article.") }
+        if (bookmarks.isEmpty()) item { EmptyStateCard("No bookmarks yet", "Open an offline article and tap Bookmark to save it here.") }
         items(bookmarks, key = { "${it.file}|${it.path}" }) { bookmark ->
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,8 +280,7 @@ fun LibraryScreen() {
         }
         item {
             Spacer(Modifier.height(12.dp))
-            Text("Safety sources", style = MaterialTheme.typography.titleLarge)
-            Text("Official online references. Download once to keep a copy available offline.", style = MaterialTheme.typography.bodySmall)
+            SectionHeader("Safety sources", "Official references you can download once and keep offline.")
         }
         items(safetySources) { source ->
             val status = state[source.fileName]
