@@ -9,9 +9,10 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - SOS flashlight signal
 - Compass and locally saved medical information card
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
-- Local GPS/MapLibre baseline and PMTiles-region integration path
-- Source-grounded offline answers that cite bundled guides or return no source found
+- Local PMTiles raster region import and rendering with GPS positioning
+- Optional LiteRT-LM answers grounded in user-selected offline source excerpts, with citations and no-source refusal
 - Wi-Fi HTTP sharing of downloaded ZIM packs
+- Nearby Connections text chat with displayed verification codes and explicit acceptance
 
 ## Build
 
@@ -27,9 +28,13 @@ GitHub Actions installs Android API 37.1 preview and builds the app on pushes to
 
 ZIM packs are downloaded on demand and stored outside the APK. Android `DownloadManager` owns retries and interrupted-download recovery. The reader serves ZIM resources locally through a `WebView` and is designed not to make public article requests.
 
+Import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Wi-Fi sharing is opt-in, bound to a local address, and uses a temporary token URL.
+
+LiteRT-LM models are not bundled. The model picker accepts a `.litertlm` file; a Gemma 3 1B IT LiteRT-LM build is a compatible starting point. Gemma models are governed by the Gemma Terms of Use and must be downloaded separately. Generated answers are disabled for emergency/medical questions and are only attempted when local source text has a matching excerpt.
+
 ## License
 
-Because libkiwix is GPL-licensed, this app is planned for GPL-3.0 distribution. Guide and map content must retain its source licence and attribution.
+Because libkiwix is GPL-licensed, this app is planned for GPL-3.0 distribution. MapLibre Native and LiteRT-LM use their upstream open-source licences; Google Play services Nearby is a separate SDK dependency. Guide and map content must retain its source licence and attribution. Gemma model weights use the Gemma Terms of Use and are not covered by the app's licence.
 
 ## Safety
 

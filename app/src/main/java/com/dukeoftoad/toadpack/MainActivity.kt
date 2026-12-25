@@ -74,8 +74,12 @@ private fun App() {
     var offlineAi by rememberSaveable { mutableStateOf(false) }
     var share by rememberSaveable { mutableStateOf(false) }
     var maps by rememberSaveable { mutableStateOf(false) }
+    var nearby by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.safeDrawingPadding().padding(20.dp)) {
-        if (maps) {
+        if (nearby) {
+            BackHandler { nearby = false }
+            NearbyChatScreen()
+        } else if (maps) {
             BackHandler { maps = false }
             OfflineMapScreen()
         } else if (share) {
@@ -97,6 +101,7 @@ private fun App() {
             onOfflineAi = { offlineAi = true },
             onShare = { share = true },
             onMaps = { maps = true },
+            onNearby = { nearby = true },
             onOpen = { open = it }
         )
         else {
@@ -114,6 +119,7 @@ private fun Home(
     onOfflineAi: () -> Unit,
     onShare: () -> Unit,
     onMaps: () -> Unit,
+    onNearby: () -> Unit,
     onOpen: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -140,6 +146,7 @@ private fun Home(
         item { OutlinedButton(onMaps, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline map") } }
         item { OutlinedButton(onOfflineAi, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline answer") } }
         item { OutlinedButton(onShare, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline sharing") } }
+        item { OutlinedButton(onNearby, Modifier.fillMaxWidth().height(56.dp)) { Text("Nearby chat") } }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search guides") }) }
         if (shown.isEmpty()) item { Text("No guide matches. Try a shorter word.") }
         items(shown) { i ->

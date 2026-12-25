@@ -1,0 +1,195 @@
+package com.dukeoftoad.toadpack
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsClient
+import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+import com.google.android.gms.nearby.connection.Payload
+import com.google.android.gms.nearby.connection.PayloadCallback
+import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+import com.google.android.gms.nearby.connection.Strategy
+
+private const val CHAT_SERVICE_ID = "com.dukeoftoad.toadpack.nearby-chat"
+private val CHAT_STRATEGY = Strategy.P2P_CLUSTER
+
+private fun nearbyPermissions(): Array<String> = buildList {
+    if (Build.VERSION.SDK_INT >= 31) {
+        add(Manifest.permission.BLUETOOTH_ADVERTISE)
+        add(Manifest.permission.BLUETOOTH_CONNECT)
+        add(Manifest.permission.BLUETOOTH_SCAN)
+    } else {
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+}.toTypedArray()
+
+@Composable
+fun NearbyChatScreen() {
+    val context = LocalContext.current
+    val client = remember { Nearby.getConnectionsClient(context) }
+    val messages = remember { mutableStateListOf<String>() }
+    var connectedEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
+    var verificationDigits by rememberSaveable { mutableStateOf("") }
+    var status by rememberSaveable { mutableStateOf("Start discovery to find a nearby toadPACK device.") }
+    var outgoing by rememberSaveable { mutableStateOf("") }
+
+    val payloadCallback = remember {
+        object : PayloadCallback() {
+            override fun onPayloadReceived(endpointId: String, payload: Payload) {
+                val text = payload.asBytes()?.toString(Charsets.UTF_8) ?: return
+                messages += "Peer: $text"
+            }
+
+            override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+        }
+    }
+    val lifecycleCallback = remember(client, payloadCallback) {
+        object : ConnectionLifecycleCallback() {
+            override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+                pendingEndpoint = endpointId
+                verificationDigits = info.authenticationDigits
+                status = "Verify the same code on both devices before accepting."
+            }
+
+            override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+                if (resolution.status.isSuccess) {
+                    connectedEndpoint = endpointId
+                    pendingEndpoint = null
+                    verificationDigits = ""
+                    status = "Connected. Messages are sent directly between devices."
+                } else {
+                    status = "Connection failed: ${resolution.status.statusCode}"
+                    pendingEndpoint = null
+                }
+            }
+
+            override fun onDisconnected(endpointId: String) {
+                if (connectedEndpoint == endpointId) connectedEndpoint = null
+                status = "Peer disconnected."
+            }
+        }
+    }
+    val discoveryCallback = remember(client, lifecycleCallback) {
+        object : EndpointDiscoveryCallback() {
+            override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+                if (connectedEndpoint == null && pendingEndpoint == null) {
+                    status = "Found ${info.endpointName}; requesting a verified connection."
+                    client.requestConnection("toadPACK", endpointId, lifecycleCallback)
+                        .addOnFailureListener { status = "Could not request connection: ${it.message}" }
+                }
+            }
+
+            override fun onEndpointLost(endpointId: String) = Unit
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) startNearby(client, lifecycleCallback, discoveryCallback) {
+            status = it
+        } else {
+            status = "Nearby permissions were denied. Discovery is stopped."
+        }
+    }
+
+    DisposableEffect(client) {
+        onDispose {
+            client.stopAdvertising()
+            client.stopDiscovery()
+            client.stopAllEndpoints()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Nearby chat")
+        Text("Check the matching verification code on both phones before accepting. Text messages stay peer-to-peer.")
+        Button(onClick = {
+            permissionLauncher.launch(nearbyPermissions())
+        }) { Text("Start nearby discovery") }
+        pendingEndpoint?.let { endpoint ->
+            Text("Verification code: $verificationDigits")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    client.acceptConnection(endpoint, payloadCallback)
+                        .addOnFailureListener { status = "Could not accept: ${it.message}" }
+                }) { Text("Accept verified peer") }
+                Button(onClick = {
+                    client.rejectConnection(endpoint)
+                    pendingEndpoint = null
+                    status = "Connection rejected."
+                }) { Text("Reject") }
+            }
+        }
+        Text(status)
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(messages) { Text(it) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = outgoing,
+                onValueChange = { outgoing = it },
+                modifier = Modifier.weight(1f),
+                label = { Text("Message") }
+            )
+            Button(enabled = connectedEndpoint != null && outgoing.isNotBlank(), onClick = {
+                val text = outgoing.trim()
+                val endpoint = connectedEndpoint ?: return@Button
+                client.sendPayload(endpoint, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
+                    .addOnSuccessListener {
+                        messages += "You: $text"
+                        outgoing = ""
+                    }
+                    .addOnFailureListener { status = "Message failed: ${it.message}" }
+            }) { Text("Send") }
+        }
+    }
+}
+
+private fun startNearby(
+    client: ConnectionsClient,
+    lifecycleCallback: ConnectionLifecycleCallback,
+    discoveryCallback: EndpointDiscoveryCallback,
+    onStatus: (String) -> Unit
+) {
+    val options = com.google.android.gms.nearby.connection.AdvertisingOptions.Builder()
+        .setStrategy(CHAT_STRATEGY)
+        .build()
+    val discoveryOptions = com.google.android.gms.nearby.connection.DiscoveryOptions.Builder()
+        .setStrategy(CHAT_STRATEGY)
+        .build()
+    client.startAdvertising("toadPACK", CHAT_SERVICE_ID, lifecycleCallback, options)
+        .addOnSuccessListener { onStatus("Advertising for peers.") }
+        .addOnFailureListener { onStatus("Advertising failed: ${it.message}") }
+    client.startDiscovery(CHAT_SERVICE_ID, discoveryCallback, discoveryOptions)
+        .addOnSuccessListener { onStatus("Advertising and discovering nearby peers.") }
+        .addOnFailureListener { onStatus("Discovery failed: ${it.message}") }
+}
