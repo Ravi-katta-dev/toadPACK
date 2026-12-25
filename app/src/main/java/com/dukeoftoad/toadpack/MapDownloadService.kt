@@ -87,11 +87,11 @@ class MapDownloadService : Service() {
                         }
                         regions.forEach { region ->
                             region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
-                                override fun onStatus(status: OfflineRegionStatus) {
-                                    if (status.downloadState == OfflineRegion.STATE_ACTIVE) hasActive.set(true)
+                                override fun onStatus(status: OfflineRegionStatus?) {
+                                    if (status?.downloadState == OfflineRegion.STATE_ACTIVE) hasActive.set(true)
                                     finishedOne()
                                 }
-                                override fun onError(error: String) { statusFailed.set(true); finishedOne() }
+                                override fun onError(error: String?) { statusFailed.set(true); finishedOne() }
                             })
                         }
                     }
