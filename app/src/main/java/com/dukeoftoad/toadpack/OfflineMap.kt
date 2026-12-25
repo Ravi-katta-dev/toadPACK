@@ -193,7 +193,7 @@ fun OfflineMapScreen() {
             override fun mapboxTileCountLimitExceeded(limit: Long) {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                 message = "This area exceeds the map tile limit ($limit). Zoom in or save a smaller area."
-                MapDownloadService.stop(context)
+                MapDownloadService.reconcile(context)
             }
         })
         region.setDownloadState(OfflineRegion.STATE_ACTIVE)
@@ -244,7 +244,7 @@ fun OfflineMapScreen() {
             }
             override fun onError(error: String) {
                 message = "Could not create area: $error"
-                MapDownloadService.stop(context)
+                MapDownloadService.reconcile(context)
             }
         })
     }
@@ -305,7 +305,7 @@ fun OfflineMapScreen() {
                     TextButton({
                         region.setObserver(null)
                         region.setDownloadState(OfflineRegion.STATE_INACTIVE)
-                        MapDownloadService.stop(context)
+                        MapDownloadService.reconcile(context)
                         region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
                             override fun onDelete() { refresh(); message = "Deleted ${displayName(region)}." }
                             override fun onError(error: String) { message = "Could not delete area: $error" }
