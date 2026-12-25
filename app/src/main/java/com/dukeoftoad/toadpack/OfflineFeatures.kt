@@ -9,11 +9,10 @@ import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -356,11 +355,14 @@ fun SharingScreen() {
     var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
     var receiveStatus by remember { mutableStateOf("Scan a sender's QR code or enter its private Wi-Fi address.") }
     val currentClient = remember { AtomicReference<Socket?>(null) }
-    val scanner = remember {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .build()
-        GmsBarcodeScanning.getClient(context, options)
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val scanned = result.contents
+        if (scanned.isNullOrBlank()) {
+            receiveStatus = "QR scanning cancelled."
+        } else {
+            receiveAddress = scanned
+            receiveStatus = "QR scanned. Tap Find packs."
+        }
     }
     val localNetworkPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -422,11 +424,13 @@ fun SharingScreen() {
         HorizontalDivider()
         Text("Receive packs in toadPACK", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
         Button(onClick = {
-            scanner.startScan()
-                .addOnSuccessListener { barcode ->
-                    barcode.rawValue?.let { receiveAddress = it; receiveStatus = "QR scanned. Tap Find packs." }
-                }
-                .addOnFailureListener { receiveStatus = "QR scan failed: ${it.message}" }
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Scan the toadPACK sender QR code")
+                setBeepEnabled(false)
+                setOrientationLocked(false)
+            }
+            scanner.launch(options)
         }) { Text("Scan sender QR code") }
         OutlinedTextField(receiveAddress, { receiveAddress = it }, Modifier.fillMaxWidth(),
             label = { Text("Sender address") }, singleLine = true)
