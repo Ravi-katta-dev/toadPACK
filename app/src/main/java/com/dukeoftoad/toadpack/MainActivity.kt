@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 
@@ -68,7 +69,7 @@ internal fun normalizedEmergencyNumber(input: String): String? {
     if (input.any { it !in '0'..'9' && it !in " +()-." }) return null
     val candidate = input.trim().filter { it in '0'..'9' || it == '+' }
     val digits = candidate.count { it in '0'..'9' }
-    if (digits !in 3..15 || ('+' in candidate && !candidate.startsWith("+"))) return null
+    if (digits !in 3..15 || candidate.count { it == '+' } > 1 || ('+' in candidate && !candidate.startsWith("+"))) return null
     return candidate
 }
 
@@ -486,6 +487,8 @@ internal fun Sos(active: Boolean, onUnavailable: () -> Unit) {
                 }
                 delay(800L)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             onUnavailable()
         } finally {
