@@ -1,5 +1,10 @@
 package com.dukeoftoad.toadpack
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -9,6 +14,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -73,8 +79,14 @@ private val colors = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createAlertsChannel()
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = colors) {
@@ -82,6 +94,24 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private fun createAlertsChannel() {
+        val channel = NotificationChannel("toadpack_alerts", "toadPACK alerts", NotificationManager.IMPORTANCE_DEFAULT)
+        channel.description = "Emergency and app status alerts"
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+}
+
+internal fun notifySosState(context: Context, active: Boolean) {
+    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return
+    val notification = Notification.Builder(context, "toadpack_alerts")
+        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+        .setContentTitle(if (active) "toadPACK SOS light active" else "toadPACK SOS light stopped")
+        .setContentText(if (active) "The SOS torch pattern is running. Open toadPACK to stop it." else "The SOS torch pattern has stopped.")
+        .setAutoCancel(true)
+        .build()
+    context.getSystemService(NotificationManager::class.java).notify(1001, notification)
 }
 
 @Composable
@@ -158,6 +188,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     var emergencyNumber by rememberSaveable { mutableStateOf(emergencyPrefs.getString("number", "112").orEmpty()) }
     var sos by remember { mutableStateOf(false) }
     Sos(sos) { sos = false }
+    LaunchedEffect(sos) { notifySosState(context, sos) }
     val shown = filterGuides(guides, query)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black) }
