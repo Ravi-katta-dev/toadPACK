@@ -507,10 +507,18 @@ internal fun Sos(active: Boolean, onUnavailable: () -> Unit) {
         val torchPrefs = context.getSharedPreferences("torch_control", Context.MODE_PRIVATE)
         if (!active) {
             torchPrefs.edit().putBoolean("sos_active", false).apply()
+            android.service.quicksettings.TileService.requestListeningState(
+                context,
+                android.content.ComponentName(context, TorchTileService::class.java)
+            )
             return@LaunchedEffect
         }
 
         torchPrefs.edit().putBoolean("sos_active", true).apply()
+        android.service.quicksettings.TileService.requestListeningState(
+            context,
+            android.content.ComponentName(context, TorchTileService::class.java)
+        )
         val camera = context.getSystemService(CameraManager::class.java)
         var cameraId: String? = null
         try {
@@ -541,6 +549,10 @@ internal fun Sos(active: Boolean, onUnavailable: () -> Unit) {
         } finally {
             cameraId?.let { runCatching { camera.setTorchMode(it, false) } }
             torchPrefs.edit().putBoolean("sos_active", false).putBoolean("actual_on", false).apply()
+            android.service.quicksettings.TileService.requestListeningState(
+                context,
+                android.content.ComponentName(context, TorchTileService::class.java)
+            )
         }
     }
 }
