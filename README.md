@@ -4,7 +4,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 
 ## Included
 
-- Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source attribution
+- Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source links and source-review/access dates; adult choking follows the AHA 2025 algorithm
 - In-app Safety sources catalog with online NFPA, Ready.gov, and CDC references; DownloadManager saves PDF/HTML copies for offline viewing
 - Library download progress indicators and pause/retry controls for safety references
 - Full-text search in ZIM packs that include a full-text index, with title-search fallback
@@ -30,9 +30,9 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 gradle :app:assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI uses a repository signing key when all signing secrets are configured. Add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Without these secrets, CI falls back to the debug key and Android will not accept that APK as an update to a differently signed installation.
 
-GitHub Actions installs Android API 37.1 preview and builds the app on pushes to `main` and manual runs.
+GitHub Actions installs Android API 37.1 preview and builds the app on pushes to `main`, pull requests, and manual runs. The app version is `0.9.0`.
 
 ## Offline behavior
 
