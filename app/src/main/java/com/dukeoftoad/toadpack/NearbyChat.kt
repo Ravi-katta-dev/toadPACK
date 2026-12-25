@@ -67,7 +67,7 @@ fun NearbyChatScreen() {
     fun appendMessage(message: String) {
         messages += message
         val saved = JSONArray()
-        messages.takeLast(500).forEach(saved::put)
+        messages.takeLast(500).forEach { saved.put(it) }
         historyPrefs.edit().putString("history", saved.toString()).apply()
     }
     var connectedEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
