@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 
-data class Guide(val title: String, val steps: List<String>, val source: String)
+data class Guide(val title: String, val steps: List<String>, val source: String, val sourceUrl: String = "", val sourceDate: String = "")
 
 internal fun filterGuides(guides: List<Guide>, query: String): List<Int> {
     val normalized = query.trim()
@@ -68,7 +68,7 @@ internal fun loadGuides(context: Context): List<Guide> {
     return List(array.length()) { i ->
         val o = array.getJSONObject(i)
         val s = o.getJSONArray("steps")
-        Guide(o.getString("title"), List(s.length()) { s.getString(it) }, o.getString("source"))
+        Guide(o.getString("title"), List(s.length()) { s.getString(it) }, o.getString("source"), o.optString("sourceUrl"), o.optString("sourceDate"))
     }
 }
 
@@ -238,10 +238,19 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
 
 @Composable
 private fun GuideScreen(guide: Guide) {
+    val context = LocalContext.current
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { Text(guide.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         items(guide.steps.size) { Text("${it + 1}. ${guide.steps[it]}", style = MaterialTheme.typography.bodyLarge) }
-        item { Text("Source: ${guide.source}", style = MaterialTheme.typography.bodySmall) }
+        item {
+            Text("Source: ${guide.source}", style = MaterialTheme.typography.bodySmall)
+            if (guide.sourceDate.isNotBlank()) Text("Source date: ${guide.sourceDate}", style = MaterialTheme.typography.bodySmall)
+            if (guide.sourceUrl.isNotBlank()) {
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guide.sourceUrl))) }
+                }) { Text("Open source") }
+            }
+        }
     }
 }
 
@@ -249,31 +258,36 @@ private fun GuideScreen(guide: Guide) {
 internal fun Sos(active: Boolean, onUnavailable: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+        val torchPrefs = context.getSharedPreferences("torch_control", Context.MODE_PRIVATE)
+        if (!active) {
+            torchPrefs.edit().putBoolean("sos_active", false).apply()
+            return@LaunchedEffect
+        }
+        torchPrefs.edit().putBoolean("sos_active", true).apply()
         val camera = context.getSystemService(CameraManager::class.java)
+        var id: String? = null
         try {
-            val id = camera.cameraIdList.firstOrNull {
+            id = camera.cameraIdList.firstOrNull {
                 camera.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return@LaunchedEffect onUnavailable()
-            try {
-                while (true) {
-                    // ... --- ...  (unit = 200 ms)
-                    for (letter in listOf("...", "---", "...")) {
-                        for (mark in letter) {
-                            camera.setTorchMode(id, true)
-                            delay(if (mark == '.') 200L else 600L)
-                            camera.setTorchMode(id, false)
-                            delay(200)
-                        }
-                        delay(400)
+            }
+            if (id == null) { onUnavailable(); return@LaunchedEffect }
+            while (true) {
+                for (letter in listOf("...", "---", "...")) {
+                    for (mark in letter) {
+                        camera.setTorchMode(id!!, true)
+                        delay(if (mark == '.') 200L else 600L)
+                        camera.setTorchMode(id!!, false)
+                        delay(200)
                     }
-                    delay(800)
+                    delay(400)
                 }
-            } finally {
-                runCatching { camera.setTorchMode(id, false) }
+                delay(800)
             }
         } catch (e: android.hardware.camera2.CameraAccessException) {
             onUnavailable()
+        } finally {
+            id?.let { runCatching { camera.setTorchMode(it, false) } }
+            torchPrefs.edit().putBoolean("sos_active", false).putBoolean("actual_on", false).apply()
         }
     }
 }
