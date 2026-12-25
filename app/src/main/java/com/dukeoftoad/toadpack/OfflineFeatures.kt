@@ -3,6 +3,8 @@ package com.dukeoftoad.toadpack
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -501,7 +503,9 @@ private fun startLibraryServer(
             val server = ServerSocket(8099, 16, java.net.InetAddress.getByName(ip))
             server.soTimeout = 1000
             serverSocket.set(server)
-            onStarted("http://$ip:8099/share/$token/", token)
+            Handler(Looper.getMainLooper()).post {
+                if (running.get()) onStarted("http://$ip:8099/share/$token/", token)
+            }
             while (running.get()) {
                 try {
                     val client = server.accept()
@@ -517,7 +521,7 @@ private fun startLibraryServer(
             if (running.get()) {
                 running.set(false)
                 serverSocket.getAndSet(null)?.close()
-                onError(error)
+                Handler(Looper.getMainLooper()).post { onError(error) }
             }
         }
     }
