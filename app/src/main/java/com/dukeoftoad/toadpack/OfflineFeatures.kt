@@ -239,8 +239,16 @@ fun OfflineAIScreen() {
         }
         try {
             engine = withContext(Dispatchers.IO) {
-                Engine(EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path))
-                    .also { it.initialize() }
+                val candidate = Engine(
+                    EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path)
+                )
+                try {
+                    candidate.initialize()
+                    candidate
+                } catch (error: Exception) {
+                    candidate.close()
+                    throw error
+                }
             }
             status = "Local model ready. Search and retrieval remain on this device."
         } catch (error: Exception) { status = "Model initialization failed: ${error.message}" }
@@ -319,9 +327,9 @@ fun OfflineAIScreen() {
     }
 }
 
-private fun localIpv4(): String? {
-    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-    return interfaces.asSequence()
+private fun localIpv4(): String? = runCatching {
+    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+    interfaces.asSequence()
         .filter {
             it.isUp && !it.isLoopback &&
                 (it.name.startsWith("wlan", ignoreCase = true) || it.name.startsWith("ap") || it.name.startsWith("swlan") || it.name.contains("wifi", ignoreCase = true))
@@ -330,7 +338,7 @@ private fun localIpv4(): String? {
         .filterIsInstance<Inet4Address>()
         .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
         ?.hostAddress
-}
+}.getOrNull()
 
 @Composable
 fun SharingScreen() {
