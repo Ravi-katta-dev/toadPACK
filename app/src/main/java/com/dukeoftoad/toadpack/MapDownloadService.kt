@@ -66,33 +66,43 @@ class MapDownloadService : Service() {
         private const val CHANNEL = "toadpack_map_downloads"
         private const val NOTIFICATION_ID = 7302
         private const val TIMEOUT_NOTIFICATION_ID = 7303
+        private val stateGeneration = AtomicInteger(0)
 
         fun start(context: Context) {
+            stateGeneration.incrementAndGet()
             val app = context.applicationContext
             val intent = Intent(app, MapDownloadService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent) else app.startService(intent)
         }
 
         fun stop(context: Context) {
-            context.applicationContext.stopService(Intent(context.applicationContext, MapDownloadService::class.java))
+            stateGeneration.incrementAndGet()
+            val app = context.applicationContext
+            app.stopService(Intent(app, MapDownloadService::class.java))
         }
 
         fun reconcile(context: Context) {
             val app = context.applicationContext
+            val generation = stateGeneration.incrementAndGet()
             runCatching {
                 OfflineManager.getInstance(app).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
                     override fun onList(offlineRegions: Array<OfflineRegion>?) {
                         val regions = offlineRegions.orEmpty()
                         if (regions.isEmpty()) {
-                            stop(app)
+                            if (stateGeneration.compareAndSet(generation, generation + 1)) {
+                                app.stopService(Intent(app, MapDownloadService::class.java))
+                            }
                             return
                         }
                         val pending = AtomicInteger(regions.size)
                         val hasActive = AtomicBoolean(false)
                         val statusFailed = AtomicBoolean(false)
                         fun finishedOne() {
-                            if (pending.decrementAndGet() == 0) {
-                                if (hasActive.get()) start(app) else if (!statusFailed.get()) stop(app)
+                            if (pending.decrementAndGet() == 0 && stateGeneration.get() == generation) {
+                                if (hasActive.get()) start(app)
+                                else if (!statusFailed.get() && stateGeneration.compareAndSet(generation, generation + 1)) {
+                                    app.stopService(Intent(app, MapDownloadService::class.java))
+                                }
                             }
                         }
                         regions.forEach { region ->
@@ -107,7 +117,7 @@ class MapDownloadService : Service() {
                     }
 
                     override fun onError(error: String) {
-                        // Do not stop a possibly shared download notification on a transient list failure.
+                        // Keep the foreground service if region state cannot be verified.
                     }
                 })
             }
