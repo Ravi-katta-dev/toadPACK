@@ -65,16 +65,18 @@ fun NearbyChatScreen() {
         }
     }
     fun appendMessage(message: String) {
-        messages += message
+        if (messages.size >= 500) messages.removeAt(0)
+        messages += message.take(4_000)
         val saved = JSONArray()
-        messages.takeLast(500).forEach { saved.put(it) }
+        messages.forEach { saved.put(it) }
         historyPrefs.edit().putString("history", saved.toString()).apply()
     }
-    var connectedEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
-    var verificationDigits by rememberSaveable { mutableStateOf("") }
+    var connectedEndpoint by remember { mutableStateOf<String?>(null) }
+    var pendingEndpoint by remember { mutableStateOf<String?>(null) }
+    var verificationDigits by remember { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("Start discovery to find a nearby toadPACK device.") }
     var outgoing by rememberSaveable { mutableStateOf("") }
+    var discovering by rememberSaveable { mutableStateOf(false) }
 
     val payloadCallback = remember {
         object : PayloadCallback() {
@@ -128,9 +130,11 @@ fun NearbyChatScreen() {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        if (grants.values.all { it }) startNearby(client, lifecycleCallback, discoveryCallback) {
-            status = it
+        if (grants.isNotEmpty() && grants.values.all { it }) {
+            discovering = true
+            startNearby(client, lifecycleCallback, discoveryCallback) { status = it }
         } else {
+            discovering = false
             status = "Nearby permissions were denied. Discovery is stopped."
         }
     }
@@ -143,7 +147,7 @@ fun NearbyChatScreen() {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Nearby chat")
         Text("Check the matching verification code on both phones before accepting. Text messages stay peer-to-peer.")
         Button(onClick = {
@@ -163,7 +167,7 @@ fun NearbyChatScreen() {
                 }) { Text("Reject") }
             }
         }
-        Text(status)
+        StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("could not", true) || status.contains("disconnected", true))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Saved messages: ${messages.size}")
             Button(onClick = {
@@ -177,7 +181,7 @@ fun NearbyChatScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = outgoing,
-                onValueChange = { outgoing = it },
+                onValueChange = { outgoing = it.take(4_000) },
                 modifier = Modifier.weight(1f),
                 label = { Text("Message") }
             )
