@@ -227,23 +227,28 @@ fun OfflineMapScreen() {
                 val done = status.completedResourceCount
                 val required = status.requiredResourceCount
                 val size = prettyBytes(status.completedResourceSize)
+                val name = displayName(region)
                 message = if (status.isComplete) {
+                    MapDownloadService.notifyCompleted(context, name, size)
                     region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                     refresh()
                     MapDownloadService.reconcile(context)
                     "Saved offline: $size."
                 } else {
+                    MapDownloadService.updateProgress(context, name, done, required, size)
                     "Downloading in background: $done of ${if (required > 0) required else "…"} resources, $size saved."
                 }
             }
             override fun onError(error: OfflineRegionError) {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                MapDownloadService.notifyFailed(context, displayName(region), error.message ?: "Check connection and retry.")
                 message = "Download error: ${error.message}. Check connection and tap Resume / retry."
                 refresh()
                 MapDownloadService.reconcile(context)
             }
             override fun mapboxTileCountLimitExceeded(limit: Long) {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                MapDownloadService.notifyFailed(context, displayName(region), "Area exceeds the tile limit ($limit). Save a smaller area.")
                 message = "This area exceeds the map tile limit ($limit). Zoom in or save a smaller area."
                 MapDownloadService.reconcile(context)
             }
