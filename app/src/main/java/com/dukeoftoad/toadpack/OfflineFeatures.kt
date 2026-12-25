@@ -112,8 +112,7 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
     packs.forEach { file ->
         runCatching {
             val archive = Archive(file.absolutePath)
-            try {
-                if (archive.hasFulltextIndex()) {
+            if (archive.hasFulltextIndex()) {
                     val queryObject = Query(question)
                     val searcher = Searcher(archive)
                     try {
