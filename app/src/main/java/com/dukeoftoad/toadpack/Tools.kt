@@ -1,10 +1,17 @@
 package com.dukeoftoad.toadpack
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.GeomagneticField
+import android.location.Location
+import android.location.LocationManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -21,26 +29,94 @@ private val fields = listOf("Name", "Blood group", "Allergies", "Medicines", "Em
 fun ToolsScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("medical", Context.MODE_PRIVATE) }
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val values = remember {
+        mutableStateMapOf<String, String>().apply {
+            fields.forEach { put(it, prefs.getString(it, "").orEmpty()) }
+        }
+    }
+    var sos by remember { mutableStateOf(false) }
+    Sos(sos) { sos = false }
+    LaunchedEffect(sos) { if (sos) notifySosState(context, true) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Quick SOS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Flash an SOS pattern using the phone torch. Keep the app open while it runs.")
+                Button(onClick = { sos = !sos }, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (sos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                ) { Text(if (sos) "Stop SOS signal" else "Start SOS signal") }
+            }
+        }
         Text("Compass", style = MaterialTheme.typography.headlineSmall)
         Compass()
         Text("Medical card", style = MaterialTheme.typography.headlineSmall)
-        fields.forEach { field ->
-            var value by remember { mutableStateOf(prefs.getString(field, "").orEmpty()) }
-            OutlinedTextField(value, {
-                value = it
-                prefs.edit().putString(field, it).apply()
-            }, Modifier.fillMaxWidth(), label = { Text(field) })
+        Text("A quick-read summary for responders. Add only information you want visible on this device.")
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(values["Name"].orEmpty().ifBlank { "Medical information" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                val blood = values["Blood group"].orEmpty()
+                if (blood.isNotBlank()) Text("BLOOD GROUP  $blood", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                fields.filter { it != "Name" && it != "Blood group" }.forEach { field ->
+                    val value = values[field].orEmpty()
+                    if (value.isNotBlank()) {
+                        HorizontalDivider()
+                        Text(field.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(value, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (values.values.all { it.isBlank() }) Text("No details added yet. Fill in the fields below.")
+            }
         }
+        fields.forEach { field ->
+            OutlinedTextField(value = values[field].orEmpty(), onValueChange = {
+                values[field] = it
+                prefs.edit().putString(field, it).apply()
+            }, modifier = Modifier.fillMaxWidth(), label = { Text(field) },
+                singleLine = field == "Name" || field == "Blood group" || field == "Emergency contact",
+                minLines = if (field == "Allergies" || field == "Medicines") 2 else 1)
+        }
+        Text("Stored locally on this device. The medical card is not automatically shared or sent to emergency services.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
 private fun Compass() {
     val context = LocalContext.current
-    val manager = remember { context.getSystemService(SensorManager::class.java) }
-    val sensor = remember { manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
-    var heading by remember { mutableStateOf<Int?>(null) }
+    val sensorManager = remember { context.getSystemService(SensorManager::class.java) }
+    val locationManager = remember { context.getSystemService(LocationManager::class.java) }
+    val sensor = remember { sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
+    var magneticHeading by remember { mutableStateOf<Int?>(null) }
+    var declination by remember { mutableStateOf<Float?>(null) }
+    var locationStatus by remember { mutableStateOf("Allow location to correct magnetic north to true north.") }
+
+    fun updateDeclination() {
+        val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            locationStatus = "Location permission is needed for true-north correction."
+            return
+        }
+        try {
+            val location: Location? = locationManager.getProviders(true).asSequence()
+                .mapNotNull { provider -> locationManager.getLastKnownLocation(provider) }
+                .maxByOrNull { it.time }
+            if (location == null) {
+                locationStatus = "No recent location fix. Showing magnetic north until a fix is available."
+                declination = null
+                return
+            }
+            declination = GeomagneticField(location.latitude.toFloat(), location.longitude.toFloat(),
+                location.altitude.toFloat(), System.currentTimeMillis()).declination
+            locationStatus = "True-north correction uses the device's last known location."
+        } catch (_: SecurityException) {
+            locationStatus = "Location unavailable. Showing magnetic north."
+            declination = null
+        }
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { updateDeclination() }
+    LaunchedEffect(Unit) { updateDeclination() }
     if (sensor == null) {
         Text("This phone has no compass sensor.")
         return
@@ -51,15 +127,29 @@ private fun Compass() {
                 val matrix = FloatArray(9)
                 SensorManager.getRotationMatrixFromVector(matrix, event.values)
                 val angles = SensorManager.getOrientation(matrix, FloatArray(3))
-                heading = (Math.toDegrees(angles[0].toDouble()).roundToInt() + 360) % 360
+                magneticHeading = (Math.toDegrees(angles[0].toDouble()).roundToInt() + 360) % 360
             }
-
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
-        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-        onDispose { manager.unregisterListener(listener) }
+        sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sensorManager.unregisterListener(listener) }
     }
-    val text = heading?.let { "$it° ${listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(it + 22) / 45 % 8]}" }
-    Text(text ?: "Reading…", style = MaterialTheme.typography.displayMedium)
-    Text("Magnetic north. Hold the phone flat, away from metal.")
+    val trueHeading = magneticHeading?.let { heading -> declination?.let { ((heading + it.roundToInt()) % 360 + 360) % 360 } }
+    val heading = trueHeading ?: magneticHeading
+    val direction = heading?.let { listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(it + 22) / 45 % 8] }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(heading?.let { "$it° ${direction.orEmpty()}" } ?: "Reading…", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            Text(if (trueHeading != null) "TRUE NORTH" else "MAGNETIC NORTH", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Hold the phone flat and away from metal. Calibration and nearby magnetic objects can affect accuracy.")
+            Text(locationStatus, style = MaterialTheme.typography.bodySmall)
+            if (declination == null) {
+                OutlinedButton(onClick = { locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) {
+                    Text("Enable true-north correction")
+                }
+            } else {
+                TextButton(onClick = { updateDeclination() }) { Text("Refresh location correction") }
+            }
+        }
+    }
 }
