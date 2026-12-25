@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 internal object ToadNotifications {
     const val ALERTS_CHANNEL = "toadpack_alerts"
     const val MAPS_CHANNEL = "toadpack_map_downloads"
+    const val MAPS_ALERTS_CHANNEL = "toadpack_map_download_alerts"
     const val SOS_NOTIFICATION_ID = 1001
     private const val PREFS = "notification_preferences"
     private const val SOS_ENABLED = "sos_notifications_enabled"
@@ -56,6 +57,11 @@ internal object ToadNotifications {
         manager.createNotificationChannel(
             NotificationChannel(MAPS_CHANNEL, "Offline map downloads", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shows active offline map downloads. Android requires this ongoing foreground-service notification."
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(MAPS_ALERTS_CHANNEL, "Offline map completion alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Notifies when an offline map is ready or a download needs attention."
             }
         )
     }
@@ -200,6 +206,9 @@ internal fun NotificationSettingsScreen() {
                 )
                 OutlinedButton(onClick = { ToadNotifications.openChannelSettings(context, ToadNotifications.MAPS_CHANNEL) }) {
                     Text("Configure map-download channel")
+                }
+                OutlinedButton(onClick = { ToadNotifications.openChannelSettings(context, ToadNotifications.MAPS_ALERTS_CHANNEL) }) {
+                    Text("Configure map completion alerts")
                 }
             }
         }
