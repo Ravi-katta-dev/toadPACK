@@ -8,6 +8,11 @@ on:
       - '**/*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'build.gradle*'
+      - 'settings.gradle*'
       - '.github/workflows/**'
   pull_request:
     branches: [main]
@@ -60,7 +65,7 @@ jobs:
       - name: Validate bundled guide JSON
         run: python3 -m json.tool app/src/main/assets/guides.json >/dev/null
 
-      - name: Run Android lint, unit tests, and debug compilation
+      - name: Run Android lint, unit tests, and variant compilation
         run: >-
           gradle --no-daemon --continue --stacktrace
           :app:lintDebug
@@ -84,6 +89,6 @@ jobs:
           {
             echo "### Android CI"
             echo "- Commit: `$GITHUB_SHA`"
-            echo "- Checks: guide JSON, Android lint, unit tests, debug APK compilation"
+            echo "- Checks: guide JSON, Android lint, unit tests, debug and release APK compilation"
             echo "- Release signing secrets are not exposed to this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
