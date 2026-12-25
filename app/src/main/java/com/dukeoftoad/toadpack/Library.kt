@@ -130,20 +130,12 @@ private fun download(context: Context, url: String) {
     }
     forget(context, file)
     File(context.getExternalFilesDir(null), file).delete()
-    val useToadpackNotifications = ToadNotifications.fileDownloadAlertsEnabled(context) &&
-        ToadNotifications.hasPermission(context)
-    val visibility = if (ToadNotifications.fileDownloadAlertsEnabled(context) && !useToadpackNotifications) {
-        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-    } else {
-        DownloadManager.Request.VISIBILITY_HIDDEN
-    }
     val request = DownloadManager.Request(uri)
         .setTitle(file)
         .setDescription("Downloading an offline knowledge pack")
-        .setNotificationVisibility(visibility)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, null, file)
-    val downloadId = context.getSystemService(DownloadManager::class.java).enqueue(request)
-    if (useToadpackNotifications) DownloadNotificationService.track(context, downloadId)
+    context.getSystemService(DownloadManager::class.java).enqueue(request)
 }
 
 private fun downloadSource(context: Context, source: SafetySource) {
@@ -151,21 +143,13 @@ private fun downloadSource(context: Context, source: SafetySource) {
     require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Safety references must use HTTPS." }
     forget(context, source.fileName)
     File(context.getExternalFilesDir("safety-sources"), source.fileName).delete()
-    val useToadpackNotifications = ToadNotifications.fileDownloadAlertsEnabled(context) &&
-        ToadNotifications.hasPermission(context)
-    val visibility = if (ToadNotifications.fileDownloadAlertsEnabled(context) && !useToadpackNotifications) {
-        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-    } else {
-        DownloadManager.Request.VISIBILITY_HIDDEN
-    }
     val request = DownloadManager.Request(uri)
         .setTitle(source.fileName)
         .setDescription("${source.publisher} — ${source.title}")
         .setMimeType(source.mimeType)
-        .setNotificationVisibility(visibility)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, "safety-sources", source.fileName)
-    val downloadId = context.getSystemService(DownloadManager::class.java).enqueue(request)
-    if (useToadpackNotifications) DownloadNotificationService.track(context, downloadId)
+    context.getSystemService(DownloadManager::class.java).enqueue(request)
 }
 
 private fun openDownloadedSource(context: Context, fileName: String, mimeType: String) {
