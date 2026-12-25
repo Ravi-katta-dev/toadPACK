@@ -20,7 +20,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <application android:allowBackup="false" android:label="toadPACK" android:icon="@mipmap/ic_launcher" android:theme="@style/App" tools:replace="android:allowBackup,android:label">
+    <application android:allowBackup="false" android:usesCleartextTraffic="true" android:label="toadPACK" android:icon="@mipmap/ic_launcher" android:theme="@style/App" tools:replace="android:allowBackup,android:label">
         <service android:name=".TorchTileService" android:label="toadPACK Torch" android:icon="@drawable/ic_torch_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
             <meta-data android:name="android.service.quicksettings.TILE_TITLE" android:value="toadPACK Torch" />
