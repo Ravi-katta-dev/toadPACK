@@ -11,6 +11,16 @@ class GuideSearchTest {
     )
 
     @Test
+    fun emergencyNumberValidationKeepsOnlySafeDialCharacters() {
+        assertEquals("112", normalizedEmergencyNumber("112"))
+        assertEquals("+919876543210", normalizedEmergencyNumber(" +91 98765-43210 "))
+        assertEquals(null, normalizedEmergencyNumber("12"))
+        assertEquals(null, normalizedEmergencyNumber("911+"))
+        assertEquals(null, normalizedEmergencyNumber("call 112"))
+        assertEquals(null, normalizedEmergencyNumber("1234567890123456"))
+    }
+
+    @Test
     fun emptyQueryReturnsEveryGuide() {
         assertEquals(listOf(0, 1, 2), filterGuides(guides, ""))
         assertEquals(listOf(0, 1, 2), filterGuides(guides, "   "))
