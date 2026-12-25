@@ -220,6 +220,10 @@ fun OfflineMapScreen() {
         override fun onError(error: String) { message = "Could not list saved areas: $error" }
     })
 
+    fun displayName(region: OfflineRegion): String = runCatching {
+        JSONObject(String(region.metadata)).optString("name").takeIf(String::isNotBlank)
+    }.getOrNull() ?: String(region.metadata).ifBlank { "Unnamed area" }
+
     fun start(region: OfflineRegion) {
         MapDownloadService.start(context)
         region.setObserver(object : OfflineRegion.OfflineRegionObserver {
@@ -311,10 +315,6 @@ fun OfflineMapScreen() {
             }
         })
     }
-
-    fun displayName(region: OfflineRegion): String = runCatching {
-        JSONObject(String(region.metadata)).optString("name").takeIf(String::isNotBlank)
-    }.getOrNull() ?: String(region.metadata).ifBlank { "Unnamed area" }
 
     LaunchedEffect(Unit) { refresh() }
 
