@@ -10,6 +10,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.view.Surface
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -131,8 +134,22 @@ private fun Compass() {
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val matrix = FloatArray(9)
+                val remapped = FloatArray(9)
                 SensorManager.getRotationMatrixFromVector(matrix, event.values)
-                val angles = SensorManager.getOrientation(matrix, FloatArray(3))
+                val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    context.display?.rotation ?: Surface.ROTATION_0
+                } else {
+                    @Suppress("DEPRECATION")
+                    (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+                }
+                val axes = when (rotation) {
+                    Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                    Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                    Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                }
+                SensorManager.remapCoordinateSystem(matrix, axes.first, axes.second, remapped)
+                val angles = SensorManager.getOrientation(remapped, FloatArray(3))
                 magneticHeading = (Math.toDegrees(angles[0].toDouble()).roundToInt() + 360) % 360
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
