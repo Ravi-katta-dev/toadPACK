@@ -178,6 +178,7 @@ fun OfflineMapScreen() {
                 message = if (status.isComplete) {
                     region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                     refresh()
+                    MapDownloadService.stop(context)
                     "Saved offline: $size."
                 } else {
                     "Downloading in background: $done of ${if (required > 0) required else "…"} resources, $size saved."
@@ -200,15 +201,16 @@ fun OfflineMapScreen() {
 
     fun save() {
         val m = map ?: return
-        val zoom = m.cameraPosition.zoom.toInt().coerceAtLeast(10)
+        val cameraZoom = m.cameraPosition.zoom
+        if (cameraZoom < 10.0) {
+            message = "Zoom in to at least city level before saving."
+            return
+        }
+        val zoom = cameraZoom.toInt()
         val bounds = m.projection.visibleRegion.latLngBounds
         val count = estimateTiles(bounds, zoom, 15)
         estimatedTiles = count
         estimatedSize = count * ESTIMATED_BYTES_PER_TILE
-        if (zoom < 10) {
-            message = "Zoom in to at least city level before saving."
-            return
-        }
         if (count > MAX_REGION_TILES) {
             message = "Estimated $count tiles. This exceeds the safe limit; zoom in or reduce the visible area."
             return
@@ -302,6 +304,7 @@ fun OfflineMapScreen() {
                     TextButton({
                         region.setObserver(null)
                         region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                        MapDownloadService.stop(context)
                         region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
                             override fun onDelete() { refresh(); message = "Deleted ${displayName(region)}." }
                             override fun onError(error: String) { message = "Could not delete area: $error" }
