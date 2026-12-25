@@ -368,6 +368,10 @@ fun SharingScreen() {
             }
         }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
         StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("not on", true))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Wi-Fi address: ${ip ?: "not connected"}", modifier = Modifier.weight(1f), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.TextButton(onClick = { ip = localIpv4(); status = if (ip == null) "Connect to Wi-Fi and try again." else "Network address refreshed." }) { Text("Refresh") }
+        }
         if (shareAddress.isNotBlank()) {
             val qr = remember(shareAddress) {
                 val matrix = QRCodeWriter().encode(shareAddress, BarcodeFormat.QR_CODE, 512, 512)
