@@ -47,6 +47,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("org.maplibre.gl:android-sdk:11.7.0")
     implementation("org.kiwix:libkiwix:2.7.0")
