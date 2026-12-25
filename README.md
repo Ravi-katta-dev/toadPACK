@@ -20,7 +20,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
 - Named MapLibre offline areas with tile-count and approximate storage estimates, duplicate-name checks, resume/retry controls, and a foreground download notification so tile downloads can continue while the app is backgrounded
 - Online place search through OpenStreetMap Nominatim, plus GPS positioning and imported PMTiles raster region rendering
-- Optional LiteRT-LM answers grounded in user-selected offline source excerpts, with citations and no-source refusal
+- Automatic offline question search across bundled guides and downloaded ZIM packs, with source excerpts and citations; optional LiteRT-LM generation grounded only in retrieved passages, and a no-source refusal
 - Wi-Fi HTTP sharing of downloaded ZIM packs
 - Nearby Connections text chat with displayed verification codes and explicit acceptance
 
