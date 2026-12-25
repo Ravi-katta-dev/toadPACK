@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 internal object ToadNotifications {
     const val ALERTS_CHANNEL = "toadpack_alerts"
@@ -111,6 +115,7 @@ internal object ToadNotifications {
 @Composable
 internal fun NotificationSettingsScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var permissionGranted by remember { mutableStateOf(ToadNotifications.hasPermission(context)) }
     var sosEnabled by remember { mutableStateOf(ToadNotifications.sosAlertsEnabled(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -121,6 +126,18 @@ internal fun NotificationSettingsScreen() {
         permissionGranted = ToadNotifications.hasPermission(context)
         sosEnabled = ToadNotifications.sosAlertsEnabled(context)
         ToadNotifications.createChannels(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionGranted = ToadNotifications.hasPermission(context)
+                sosEnabled = ToadNotifications.sosAlertsEnabled(context)
+                ToadNotifications.createChannels(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
