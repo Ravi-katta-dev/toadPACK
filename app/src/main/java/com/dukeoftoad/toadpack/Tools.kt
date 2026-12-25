@@ -35,8 +35,12 @@ fun ToolsScreen() {
         }
     }
     var sos by remember { mutableStateOf(false) }
+    var previousSos by remember { mutableStateOf(false) }
     Sos(sos) { sos = false }
-    LaunchedEffect(sos) { if (sos) notifySosState(context, true) }
+    LaunchedEffect(sos) {
+        if (sos || previousSos) notifySosState(context, sos)
+        previousSos = sos
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth()) {
