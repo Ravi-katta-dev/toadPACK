@@ -188,7 +188,11 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     var emergencyNumber by rememberSaveable { mutableStateOf(emergencyPrefs.getString("number", "112").orEmpty()) }
     var sos by remember { mutableStateOf(false) }
     Sos(sos) { sos = false }
-    LaunchedEffect(sos) { notifySosState(context, sos) }
+    var previousSos by remember { mutableStateOf(false) }
+    LaunchedEffect(sos) {
+        if (sos || previousSos) notifySosState(context, sos)
+        previousSos = sos
+    }
     val shown = filterGuides(guides, query)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black) }
