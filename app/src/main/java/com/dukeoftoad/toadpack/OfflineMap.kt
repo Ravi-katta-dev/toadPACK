@@ -144,6 +144,13 @@ fun OfflineMapScreen() {
                 m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(22.0, 79.0), 4.0))
                 m.setStyle(STYLE) {
                     map = m
+                    m.addOnCameraIdleListener {
+                        val bounds = m.projection.visibleRegion.latLngBounds
+                        val minZoom = m.cameraPosition.zoom.toInt().coerceAtLeast(10)
+                        val count = estimateTiles(bounds, minZoom, 15)
+                        estimatedTiles = count
+                        estimatedSize = count * ESTIMATED_BYTES_PER_TILE
+                    }
                     showPosition(context, m)
                 }
             }
@@ -176,7 +183,7 @@ fun OfflineMapScreen() {
                 }
             }
             override fun onError(error: OfflineRegionError) {
-                message = "Download error (code ${error.reason}): ${error.message}. Check connection and tap Retry."
+                message = "Download error: ${error.message}. Check connection and tap Resume / retry."
                 refresh()
             }
             override fun mapboxTileCountLimitExceeded(limit: Long) {
@@ -238,18 +245,7 @@ fun OfflineMapScreen() {
     }.getOrNull() ?: String(region.metadata).ifBlank { "Unnamed area" }
 
     LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(map) {
-        snapshotFlow { map?.let { it.cameraPosition.zoom to it.projection.visibleRegion.latLngBounds } }
-            .collect { snapshot ->
-                if (snapshot != null) {
-                    val (zoom, bounds) = snapshot
-                    val minZoom = zoom.toInt().coerceAtLeast(10)
-                    val count = estimateTiles(bounds, minZoom, 15)
-                    estimatedTiles = count
-                    estimatedSize = count * ESTIMATED_BYTES_PER_TILE
-                }
-            }
-    }
+
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
@@ -296,7 +292,7 @@ fun OfflineMapScreen() {
                     TextButton({
                         region.definition.bounds?.let { map?.moveCamera(CameraUpdateFactory.newLatLngBounds(it, 0)) }
                     }) { Text("Show") }
-                    TextButton({ start(region) }) { Text("Retry") }
+                    TextButton({ start(region) }) { Text("Resume / retry") }
                     TextButton({
                         region.setObserver(null)
                         region.setDownloadState(OfflineRegion.STATE_INACTIVE)
