@@ -104,7 +104,7 @@ private val colors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        createAlertsChannel()
+        ToadNotifications.createChannels(this)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = colors) {
@@ -113,38 +113,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createAlertsChannel() {
-        val channel = NotificationChannel(
-            "toadpack_alerts",
-            "toadPACK alerts",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply { description = "Emergency and app status alerts" }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
 }
 
-internal fun notifySosState(context: Context, active: Boolean) {
-    if (android.os.Build.VERSION.SDK_INT >= 33 &&
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    ) return
-    val openApp = PendingIntent.getActivity(
-        context,
-        1001,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    val notification = Notification.Builder(context, "toadpack_alerts")
-        .setContentIntent(openApp)
-        .setSmallIcon(android.R.drawable.ic_dialog_alert)
-        .setContentTitle(if (active) "toadPACK SOS light active" else "toadPACK SOS light stopped")
-        .setContentText(
-            if (active) "The SOS torch pattern is running. Open toadPACK to stop it."
-            else "The SOS torch pattern has stopped."
-        )
-        .setAutoCancel(true)
-        .build()
-    context.getSystemService(NotificationManager::class.java).notify(1001, notification)
-}
+internal fun notifySosState(context: Context, active: Boolean): Boolean =
+    ToadNotifications.notifySosState(context, active)
 
 @Composable
 private fun App() {
@@ -159,6 +131,7 @@ private fun App() {
         "ai" -> "Offline answers"
         "share" -> "Pack sharing"
         "nearby" -> "Nearby chat"
+        "notifications" -> "Notification settings"
         else -> screen.toIntOrNull()?.let { guides.getOrNull(it)?.title } ?: "toadPACK"
     }
     BackHandler(screen != "home") { screen = "home" }
@@ -205,6 +178,7 @@ private fun App() {
                     "ai" -> OfflineAIScreen()
                     "share" -> SharingScreen()
                     "nearby" -> NearbyChatScreen()
+                    "notifications" -> NotificationSettingsScreen()
                     else -> target.toIntOrNull()?.let(guides::getOrNull)?.let { GuideScreen(it) }
                         ?: StatusBanner("This screen is unavailable. Return home and try again.", isError = true)
                 }
@@ -303,7 +277,8 @@ private val tiles = listOf(
     Triple("tools", "Tools", "Compass and medical card"),
     Triple("ai", "Offline answers", "Search your downloaded sources"),
     Triple("nearby", "Nearby chat", "Connect directly to another device"),
-    Triple("share", "Pack sharing", "Transfer ZIM packs over Wi-Fi")
+    Triple("share", "Pack sharing", "Transfer ZIM packs over Wi-Fi"),
+    Triple("notifications", "Notifications", "Permission, alert preferences and Android channels")
 )
 
 @Composable
@@ -324,7 +299,11 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         sosStatus = "The torch is unavailable. Check that your device has a working flash."
     }
     LaunchedEffect(sos) {
-        if (sos || previousSos) notifySosState(context, sos)
+        if (sos || previousSos) {
+            if (!notifySosState(context, sos)) {
+                sosStatus = "SOS is working, but its notification was not posted. Check Notifications in toadPACK settings."
+            }
+        }
         previousSos = sos
     }
 
