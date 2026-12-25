@@ -387,6 +387,16 @@ private fun Reader(file: File, initialPath: String? = null, onBookmark: (String,
     var fullText by remember { mutableStateOf(archive.hasFulltextIndex()) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var currentPath by remember { mutableStateOf(initialPath.orEmpty()) }
+    DisposableEffect(archive) {
+        onDispose {
+            web?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                removeAllViews()
+                destroy()
+            }
+        }
+    }
     val results = remember(query, fullText) {
         if (query.isBlank()) emptyList() else runCatching {
             if (fullText && archive.hasFulltextIndex()) {
@@ -414,7 +424,8 @@ private fun Reader(file: File, initialPath: String? = null, onBookmark: (String,
             }
         }.getOrDefault(emptyList())
     }
-    Column {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ScreenHeader("Offline reader", file.name)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (fullText) "Search article text" else "Search titles") })
         if (archive.hasFulltextIndex()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -422,6 +433,9 @@ private fun Reader(file: File, initialPath: String? = null, onBookmark: (String,
                 TextButton(onClick = { fullText = !fullText }) { Text(if (fullText) "Use title search" else "Use full-text search") }
             }
         } else Text("This pack has no full-text index; title search is available.", style = MaterialTheme.typography.labelSmall)
+        if (query.isNotBlank() && results.isEmpty()) {
+            Text("No matching articles in this pack. Try another title or search phrase.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         results.forEach { (title, path) ->
             Text(title, Modifier.fillMaxWidth().clickable { currentPath = path; web?.loadUrl(url(path)); query = "" }.padding(12.dp))
         }
