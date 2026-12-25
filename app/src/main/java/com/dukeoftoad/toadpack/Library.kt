@@ -26,12 +26,53 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kiwix.libkiwix.JNIKiwix
 import org.kiwix.libzim.Archive
+import org.kiwix.libzim.Query
+import org.kiwix.libzim.Searcher
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URL
 
 private const val BASE = "https://zim.local/"
+
+private data class SavedBookmark(val file: String, val path: String, val title: String)
+private data class DownloadInfo(val id: Long, val status: Int, val downloaded: Long, val total: Long)
+
+private fun readBookmarks(context: Context): List<SavedBookmark> = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    .getStringSet("bookmarks", emptySet()).orEmpty().mapNotNull { value ->
+        val parts = value.split("|", limit = 3)
+        if (parts.size == 3) SavedBookmark(parts[0], parts[1], parts[2]) else null
+    }
+
+private fun saveBookmark(context: Context, bookmark: SavedBookmark) {
+    val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    val values = prefs.getStringSet("bookmarks", emptySet()).orEmpty().toMutableSet()
+    values.removeAll { it.substringBefore("|") == bookmark.file && it.substringAfter("|").substringBefore("|") == bookmark.path }
+    values += listOf(bookmark.file, bookmark.path, bookmark.title).joinToString("|")
+    prefs.edit().putStringSet("bookmarks", values).apply()
+}
+
+private fun removeBookmark(context: Context, bookmark: SavedBookmark) {
+    val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    val values = prefs.getStringSet("bookmarks", emptySet()).orEmpty().toMutableSet()
+    values.remove(listOf(bookmark.file, bookmark.path, bookmark.title).joinToString("|"))
+    prefs.edit().putStringSet("bookmarks", values).apply()
+}
+
+private fun downloadInfo(context: Context, title: String): DownloadInfo? {
+    val manager = context.getSystemService(DownloadManager::class.java)
+    manager.query(DownloadManager.Query()).use { c ->
+        while (c.moveToNext()) if (c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == title) {
+            return DownloadInfo(
+                c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
+                c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            )
+        }
+    }
+    return null
+}
 
 private data class SafetySource(val title: String, val publisher: String, val url: String, val fileName: String, val mimeType: String)
 
@@ -143,6 +184,8 @@ fun LibraryScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<File?>(null) }
+    var bookmarkPath by remember { mutableStateOf<String?>(null) }
+    var bookmarks by remember { mutableStateOf(readBookmarks(context)) }
     var message by remember { mutableStateOf("") }
     var state by remember { mutableStateOf(downloads(context)) }
     LaunchedEffect(Unit) {
@@ -153,7 +196,11 @@ fun LibraryScreen() {
     }
     open?.let { file ->
         BackHandler { open = null }
-        Reader(file)
+        Reader(file, initialPath = bookmarkPath, onBookmark = { path, title ->
+            saveBookmark(context, SavedBookmark(file.name, path, title))
+            bookmarks = readBookmarks(context)
+            message = "Bookmarked $title"
+        }, isBookmarked = { path -> bookmarks.any { it.file == file.name && it.path == path } })
         return
     }
     val files = context.getExternalFilesDir(null)?.listFiles().orEmpty().filter {
@@ -163,6 +210,23 @@ fun LibraryScreen() {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Library", style = MaterialTheme.typography.headlineMedium) }
         item { Text("Offline packs: ${files.size}  •  ${storageBytes / 1_000_000} MB stored") }
+        item { Text("Bookmarks", style = MaterialTheme.typography.titleLarge) }
+        if (bookmarks.isEmpty()) item { Text("No bookmarks yet. Open an article and tap Bookmark.") }
+        items(bookmarks, key = { "${it.file}|${it.path}" }) { bookmark ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f).clickable {
+                        val target = File(context.getExternalFilesDir(null), bookmark.file)
+                        if (target.exists()) { bookmarkPath = bookmark.path; open = target }
+                        else message = "The offline pack ${bookmark.file} is not on this device."
+                    }) {
+                        Text(bookmark.title, style = MaterialTheme.typography.titleSmall)
+                        Text(bookmark.file, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { removeBookmark(context, bookmark); bookmarks = readBookmarks(context) }) { Text("Remove") }
+                }
+            }
+        }
         items(files) { file ->
             Card(Modifier.fillMaxWidth().clickable { open = file }) {
                 Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -189,6 +253,7 @@ fun LibraryScreen() {
         }
         items(safetySources) { source ->
             val status = state[source.fileName]
+            val info = downloadInfo(context, source.fileName)
             val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
             val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
             Card(Modifier.fillMaxWidth()) {
@@ -196,14 +261,19 @@ fun LibraryScreen() {
                     Text(source.title, style = MaterialTheme.typography.titleMedium)
                     Text(source.publisher, style = MaterialTheme.typography.bodySmall)
                     Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium)
+                    if (info != null && info.total > 0 && info.status != DownloadManager.STATUS_SUCCESSFUL) {
+                        LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text("${info.downloaded / 1024} KB / ${info.total / 1024} KB", style = MaterialTheme.typography.labelSmall)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             message = try {
                                 if (downloaded) {
                                     openDownloadedSource(context, source.fileName, source.mimeType)
                                     "Opening ${source.fileName}"
-                                } else if (inProgress) {
-                                    "${source.fileName} is already downloading"
+                                } else if (inProgress && info != null) {
+                                    context.getSystemService(DownloadManager::class.java).remove(info.id)
+                                    "Paused ${source.fileName}. Retry restarts the download."
                                 } else {
                                     forget(context, source.fileName)
                                     downloadSource(context, source)
@@ -213,7 +283,7 @@ fun LibraryScreen() {
                                 "Could not open or download source: ${e.message}"
                             }
                             state = downloads(context)
-                        }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Downloading" else "Download") }
+                        }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Pause" else if (status == DownloadManager.STATUS_FAILED) "Retry" else "Download") }
                         TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))) }) {
                             Text("View online")
                         }
@@ -250,7 +320,7 @@ fun LibraryScreen() {
 private fun url(path: String) = BASE + Uri.encode(path, "/")
 
 @Composable
-private fun Reader(file: File) {
+private fun Reader(file: File, initialPath: String? = null, onBookmark: (String, String) -> Unit = { _, _ -> }, isBookmarked: (String) -> Boolean = { false }) {
     val context = LocalContext.current
     val archive = remember(file) {
         runCatching {
@@ -263,18 +333,36 @@ private fun Reader(file: File) {
         return
     }
     var query by remember { mutableStateOf("") }
+    var fullText by remember { mutableStateOf(archive.hasFulltextIndex()) }
     var web by remember { mutableStateOf<WebView?>(null) }
-    // Title prefix match; case-sensitive after the first letter.
-    val results = remember(query) {
-        if (query.isBlank()) emptyList() else buildList {
-            val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
-            while (size < 8 && found.hasNext()) found.next().let { add(it.title to it.path) }
-        }
+    var currentPath by remember { mutableStateOf(initialPath.orEmpty()) }
+    val results = remember(query, fullText) {
+        if (query.isBlank()) emptyList() else runCatching {
+            if (fullText && archive.hasFulltextIndex()) {
+                val searcher = Searcher(archive)
+                val found = searcher.search(Query(query)).getResults(0, 20)
+                buildList { while (size < 20 && found.hasNext()) { val entry = found.next(); add(entry.title to entry.path) } }
+            } else {
+                val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
+                buildList { while (size < 20 && found.hasNext()) found.next().let { add(it.title to it.path) } }
+            }
+        }.getOrDefault(emptyList())
     }
     Column {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search titles") })
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (fullText) "Search article text" else "Search titles") })
+        if (archive.hasFulltextIndex()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Full-text index available", style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { fullText = !fullText }) { Text(if (fullText) "Use title search" else "Use full-text search") }
+            }
+        } else Text("This pack has no full-text index; title search is available.", style = MaterialTheme.typography.labelSmall)
         results.forEach { (title, path) ->
-            Text(title, Modifier.fillMaxWidth().clickable { web?.loadUrl(url(path)); query = "" }.padding(12.dp))
+            Text(title, Modifier.fillMaxWidth().clickable { currentPath = path; web?.loadUrl(url(path)); query = "" }.padding(12.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { if (currentPath.isNotBlank()) onBookmark(currentPath, web?.title?.takeIf { it.isNotBlank() } ?: currentPath) }, enabled = currentPath.isNotBlank()) {
+                Text(if (isBookmarked(currentPath)) "Bookmarked" else "Bookmark")
+            }
         }
         var canGoBack by remember { mutableStateOf(false) }
         BackHandler(canGoBack) { web?.goBack() }
@@ -288,6 +376,7 @@ private fun Reader(file: File) {
                 webViewClient = object : WebViewClient() {
                     override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
                         canGoBack = view.canGoBack()
+                        currentPath = Uri.parse(u).path.orEmpty().removePrefix("/")
                     }
 
                     // Serve everything from the ZIM file; nothing goes to the network.
@@ -304,7 +393,7 @@ private fun Reader(file: File) {
                         }
                     }
                 }
-                runCatching { loadUrl(url(archive.mainEntry.getItem(true).path)) }
+                runCatching { loadUrl(url(initialPath ?: archive.mainEntry.getItem(true).path)) }
                 web = this
             }
         })
