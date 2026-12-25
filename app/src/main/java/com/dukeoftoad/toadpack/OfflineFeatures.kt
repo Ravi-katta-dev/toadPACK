@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import org.kiwix.libkiwix.JNIKiwix
+import org.kiwix.libzim.Archive
+import org.kiwix.libzim.Query
+import org.kiwix.libzim.Searcher
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -155,7 +159,7 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                         if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
                     }
                 }
-            } finally { archive.dispose() }
+            }
         }
     }
     return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
