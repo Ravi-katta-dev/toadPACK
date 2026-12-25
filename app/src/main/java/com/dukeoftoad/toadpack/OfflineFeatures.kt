@@ -424,10 +424,17 @@ fun SharingScreen() {
 
 private fun validatedShareRoot(address: String): String {
     val uri = Uri.parse(address.trim())
-    require(uri.scheme == "http" && uri.host != null && uri.port in 1..65535) { "Use the sender's private http:// Wi-Fi address." }
-    require(uri.host!!.startsWith("192.168.") || uri.host!!.startsWith("10.") || uri.host!!.startsWith("172.")) {
-        "The sender address must be on a private local network."
+    require(uri.scheme == "http" && uri.host != null && uri.port in 1..65535 &&
+        uri.userInfo == null && uri.query == null && uri.fragment == null
+    ) { "Use the sender's private http:// Wi-Fi address." }
+    val octets = uri.host!!.split(".").mapNotNull { it.toIntOrNull() }
+    require(octets.size == 4 && uri.host!!.split(".").size == 4 && octets.all { it in 0..255 }) {
+        "The sender address must be a numeric private IPv4 address."
     }
+    val privateAddress = octets[0] == 10 ||
+        (octets[0] == 192 && octets[1] == 168) ||
+        (octets[0] == 172 && octets[1] in 16..31)
+    require(privateAddress) { "The sender address must be on a private local network." }
     require(uri.path.orEmpty().matches(Regex("/share/[A-Za-z0-9-]+/"))) { "The share link is invalid or missing its temporary token." }
     return address.trim().trimEnd('/') + "/"
 }
