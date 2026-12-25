@@ -16,7 +16,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - Searchable, source-attributed offline emergency guides
 - Permanent emergency dialer shortcut
 - SOS flashlight signal
-- Compass and locally saved medical information card
+- Compass with optional true-north correction from the last known location, plus a glanceable locally saved medical card and a quick SOS torch control
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
 - Named MapLibre offline areas with tile-count and approximate storage estimates, duplicate-name checks, resume/retry controls, and a foreground download notification so tile downloads can continue while the app is backgrounded
 - Online place search through OpenStreetMap Nominatim, plus GPS positioning and imported PMTiles raster region rendering
