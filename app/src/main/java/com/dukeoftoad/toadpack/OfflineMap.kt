@@ -188,7 +188,7 @@ fun OfflineMapScreen() {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                 message = "Download error: ${error.message}. Check connection and tap Resume / retry."
                 refresh()
-                MapDownloadService.stop(context)
+                MapDownloadService.reconcile(context)
             }
             override fun mapboxTileCountLimitExceeded(limit: Long) {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
