@@ -14,12 +14,13 @@
   {
     "title": "Severe bleeding",
     "steps": [
-      "Call emergency services if it is safe to do so.",
-      "Remove or cut away clothing from the wound, then firmly press a clean cloth or gauze on it.",
-      "Keep firm continuous pressure. Do not repeatedly lift the cloth to check the wound.",
-      "If blood soaks through, add another dressing on top and keep pressure applied.",
-      "For a life-threatening limb bleed that is not controlled by pressure, apply a commercial tourniquet above the wound and note the application time if possible.",
-      "Do not loosen or remove a tourniquet once it is applied."
+      "Check that the scene is safe. Call emergency services for life-threatening bleeding.",
+      "Apply firm, direct pressure to the wound immediately with gauze or a clean cloth.",
+      "For life-threatening bleeding from an arm or leg, apply a manufactured tourniquet as soon as possible if available; follow its instructions. If no tourniquet is available, keep firm direct pressure while help is coming.",
+      "For deep wounds in areas where a tourniquet cannot be used, pack the wound only if trained, then maintain firm pressure.",
+      "Do not remove the dressing that is directly on the wound. If blood soaks through, add one more dressing on top and continue pressure.",
+      "Keep the person warm, monitor breathing and responsiveness, and stay with them until emergency services arrive.",
+      "Do not loosen or remove a tourniquet once applied; medical professionals should do that."
     ],
     "source": "American Red Cross severe bleeding guidance",
     "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
@@ -28,11 +29,11 @@
   {
     "title": "Adult unresponsive and not breathing normally",
     "steps": [
-      "Call emergency services and ask someone to bring an AED if one is available.",
-      "Check for responsiveness. If the person is unresponsive, begin CPR.",
-      "Give 30 chest compressions at a depth of about 2 inches (5 cm), then 2 rescue breaths if trained and willing.",
-      "For hands-only CPR, continue firm and fast compressions at 100 to 120 per minute until help or an AED arrives.",
-      "Follow an AED's spoken prompts and continue CPR if the AED directs you to."
+      "Shout for help. Call emergency services and ask someone to bring an AED if one is available.",
+      "If an adult is unresponsive and is not breathing normally or is only gasping, start CPR with chest compressions.",
+      "Push hard and fast in the center of the chest: 100 to 120 compressions per minute, about 2 inches (5 cm) deep for an average adult, allowing full chest recoil.",
+      "If trained and willing, use cycles of 30 compressions and 2 breaths. If not trained or not willing to give breaths, provide continuous hands-only chest compressions.",
+      "Use an AED as soon as it is available and follow its spoken prompts. Continue CPR until the person shows signs of life or emergency responders take over."
     ],
     "source": "American Heart Association basic life support guidance",
     "sourceUrl": "https://cpr.heart.org/en/resuscitation-science/cpr-and-ecc-guidelines/adult-basic-life-support/",
@@ -69,12 +70,13 @@
   {
     "title": "Suspected hypothermia",
     "steps": [
-      "Call emergency services for severe shivering, confusion, clumsiness, slowed breathing, or loss of consciousness.",
-      "Move the person to shelter and remove wet clothing.",
-      "Wrap in dry blankets, coats, or an emergency blanket, covering the head while leaving the face visible.",
-      "Provide warm, sweet drinks only if the person is fully alert and can swallow.",
-      "Do not rub the skin or use direct heating such as a hot bath or heater.",
-      "Handle the person gently and begin CPR if they are not breathing normally."
+      "Call emergency services for confusion, loss of coordination, unusual drowsiness, slowed breathing, or loss of consciousness. Hypothermia is an emergency.",
+      "Gently move the person to a warm, sheltered place. Handle them gently and monitor breathing.",
+      "Remove wet clothing, dry the person, and put on dry layers.",
+      "Wrap the person in dry blankets or clothing, including the head and neck. Warm the center of the body first; use a wrapped warm pack or suitable heat source carefully to avoid burns.",
+      "Offer small sips of a warm non-alcoholic, non-caffeinated drink only if the person is fully alert and can swallow safely.",
+      "Do not give drinks to an unconscious person. Do not rub or massage cold or frostbitten areas, or rapidly warm the person in a hot bath.",
+      "Be ready to begin CPR if the person is unresponsive and not breathing normally."
     ],
     "source": "WHO and American Red Cross cold exposure guidance",
     "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/hypothermia",
