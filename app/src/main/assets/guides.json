@@ -7,7 +7,9 @@
       "Let it cool and store it in a clean, covered container.",
       "Boiling does not remove chemicals or fuel. Do not drink water contaminated with them."
     ],
-    "source": "US CDC emergency water guidance"
+    "source": "US CDC emergency water guidance",
+    "sourceUrl": "https://www.cdc.gov/water-emergency/about/index.html",
+    "sourceDate": "Reviewed 2026-08-26 (CDC boil-water PSA)"
   },
   {
     "title": "Severe bleeding",
@@ -19,7 +21,9 @@
       "For a life-threatening limb bleed that is not controlled by pressure, apply a commercial tourniquet above the wound and note the application time if possible.",
       "Do not loosen or remove a tourniquet once it is applied."
     ],
-    "source": "American Red Cross severe bleeding guidance"
+    "source": "American Red Cross severe bleeding guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Adult unresponsive and not breathing normally",
@@ -30,17 +34,24 @@
       "For hands-only CPR, continue firm and fast compressions at 100 to 120 per minute until help or an AED arrives.",
       "Follow an AED's spoken prompts and continue CPR if the AED directs you to."
     ],
-    "source": "American Heart Association basic life support guidance"
+    "source": "American Heart Association basic life support guidance",
+    "sourceUrl": "https://cpr.heart.org/en/resuscitation-science/cpr-and-ecc-guidelines/adult-basic-life-support/",
+    "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
     "title": "Choking in an adult",
     "steps": [
-      "Ask: Are you choking? If the person cannot speak or cough effectively, act.",
-      "Stand behind the person and give abdominal thrusts until the object comes out or the person becomes unresponsive.",
-      "If the person becomes unresponsive, lower them safely and call emergency services or direct someone to do so, then begin CPR.",
-      "Use back blows and chest thrusts instead for a person who is pregnant or too large for abdominal thrusts."
+      "Check whether the person has severe choking: they cannot speak, have a weak or absent cough, change color, altered mental status, or cannot breathe. If they can cough effectively, encourage coughing and keep watching for worsening obstruction.",
+      "Call emergency services (or direct someone to call) as soon as severe choking is recognized.",
+      "If the responsive adult has severe choking, lean them forward and give 5 firm back blows between the shoulder blades.",
+      "If the object has not come out, give 5 abdominal thrusts. Repeat cycles of 5 back blows followed by 5 abdominal thrusts until the object is expelled or the person becomes unresponsive.",
+      "For a person in late-stage pregnancy, or when you cannot encircle their abdomen, use 5 chest thrusts instead of abdominal thrusts; continue alternating with 5 back blows.",
+      "If the person becomes unresponsive, carefully lower them to the ground, activate emergency services if not already done, and start CPR beginning with chest compressions. Before giving breaths, look in the mouth and remove an object only if you can see it. Never do a blind finger sweep.",
+      "If the object comes out, continue monitoring the person until advanced medical help arrives."
     ],
-    "source": "American Red Cross choking guidance"
+    "source": "American Heart Association 2025 CPR/ECC Guidelines — Adult Foreign-Body Airway Obstruction",
+    "sourceUrl": "https://cpr.heart.org/-/media/CPR-Files/CPR-Guidelines-Files/2025-Algorithms/Algorithm-BLS-Adult-FBAO-250630.pdf",
+    "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
     "title": "Burn first aid",
@@ -51,7 +62,9 @@
       "Cover with a clean, non-fluffy dressing or cling film.",
       "Do not apply ice, butter, creams, or adhesive dressings. Seek urgent care for deep, large, facial, hand, foot, joint, or airway burns."
     ],
-    "source": "NHS burn and scald first aid guidance"
+    "source": "NHS burn and scald first aid guidance",
+    "sourceUrl": "https://www.nhs.uk/conditions/Burns-and-scalds/",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Suspected hypothermia",
@@ -63,7 +76,9 @@
       "Do not rub the skin or use direct heating such as a hot bath or heater.",
       "Handle the person gently and begin CPR if they are not breathing normally."
     ],
-    "source": "WHO and American Red Cross cold exposure guidance"
+    "source": "WHO and American Red Cross cold exposure guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/hypothermia",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Small outdoor fire safety",
@@ -75,7 +90,9 @@
       "Use a fire extinguisher only for a small, contained fire, if you are trained, have a clear escape route, and can do so without risk.",
       "For clothing on fire: stop, drop, and roll; then cool burns with cool running water and seek medical help."
     ],
-    "source": "National Fire Protection Association (NFPA) home fire safety guidance"
+    "source": "National Fire Protection Association (NFPA) home fire safety guidance",
+    "sourceUrl": "https://www.nfpa.org/education-and-research/home-fire-safety/home-fire-extinguishers",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Emergency shelter and staying warm",
@@ -87,6 +104,8 @@
       "Keep exits clear, conserve phone battery, and share your location and condition with emergency services or trusted responders when possible.",
       "Use safe, treated drinking water and keep food protected from contamination."
     ],
-    "source": "Ready.gov emergency shelter guidance and CDC carbon monoxide safety guidance"
+    "source": "Ready.gov emergency shelter guidance and CDC carbon monoxide safety guidance",
+    "sourceUrl": "https://www.cdc.gov/winter-weather/prevention/index.html",
+    "sourceDate": "Accessed 2026-12-25; CDC page current at review"
   }
 ]
