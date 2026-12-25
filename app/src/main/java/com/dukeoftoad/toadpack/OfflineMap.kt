@@ -8,6 +8,9 @@ import android.location.LocationManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -156,10 +159,54 @@ fun OfflineMapScreen() {
             }
         }
     }
-    DisposableEffect(mapView) {
-        mapView.onStart()
-        mapView.onResume()
-        onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(mapView, lifecycleOwner) {
+        var started = false
+        var resumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    if (!started) {
+                        mapView.onStart()
+                        started = true
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!started) {
+                        mapView.onStart()
+                        started = true
+                    }
+                    if (!resumed) {
+                        mapView.onResume()
+                        resumed = true
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (resumed) {
+                        mapView.onPause()
+                        resumed = false
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (resumed) {
+                        mapView.onPause()
+                        resumed = false
+                    }
+                    if (started) {
+                        mapView.onStop()
+                        started = false
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (resumed) mapView.onPause()
+            if (started) mapView.onStop()
+            mapView.onDestroy()
+        }
     }
     val manager = remember { MapLibre.getInstance(context); OfflineManager.getInstance(context) }
 
