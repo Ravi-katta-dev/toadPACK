@@ -21,6 +21,8 @@ class TorchTileService : TileService() {
 
         override fun onTorchModeUnavailable(cameraId: String) {
             if (cameraId == flashCameraId) {
+                getSharedPreferences("torch_control", MODE_PRIVATE)
+                    .edit().putBoolean("actual_on", false).apply()
                 qsTile?.state = Tile.STATE_UNAVAILABLE
                 qsTile?.updateTile()
             }
@@ -61,11 +63,10 @@ class TorchTileService : TileService() {
             return
         }
         val actualOn = prefs.getBoolean("actual_on", false)
+        // CameraManager's callback is the source of truth. Do not optimistically
+        // persist the requested state: the camera may reject or delay the change.
         runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !actualOn) }
-            .onSuccess {
-                prefs.edit().putBoolean("actual_on", !actualOn).apply()
-                refreshTile(!actualOn)
-            }
+            .onSuccess { refreshTile(actualOn) }
             .onFailure {
                 qsTile?.state = Tile.STATE_UNAVAILABLE
                 qsTile?.updateTile()
