@@ -43,6 +43,15 @@ class MapDownloadService : Service() {
         // Android 15+ enforces a cumulative time limit for dataSync foreground services.
         // MapLibre owns the tile work; stop this notification service promptly when timed out.
         stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).notify(
+            TIMEOUT_NOTIFICATION_ID,
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Map download needs attention")
+                .setContentText("Android reached the background time limit. Open toadPACK to check saved areas and resume if needed.")
+                .setAutoCancel(true)
+                .build()
+        )
         stopSelf(startId)
     }
 
@@ -56,6 +65,7 @@ class MapDownloadService : Service() {
     companion object {
         private const val CHANNEL = "toadpack_map_downloads"
         private const val NOTIFICATION_ID = 7302
+        private const val TIMEOUT_NOTIFICATION_ID = 7303
 
         fun start(context: Context) {
             val app = context.applicationContext
