@@ -155,8 +155,7 @@ fun NearbyChatScreen() {
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Nearby chat")
-        Text("Check the matching verification code on both phones before accepting. Text messages stay peer-to-peer.")
+        ScreenHeader("Nearby chat", "Connect directly to another device. Confirm the same verification code on both phones before accepting.")
         Button(onClick = {
             if (discovering) {
                 client.stopAdvertising()
@@ -193,8 +192,15 @@ fun NearbyChatScreen() {
                 historyPrefs.edit().remove("history").apply()
             }, enabled = messages.isNotEmpty()) { Text("Clear history") }
         }
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(messages) { Text(it) }
+        if (messages.isEmpty()) {
+            EmptyStateCard("No messages yet", "Connect to a nearby device and send a message. Your conversation history stays on this phone.")
+        }
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(messages) { message ->
+                Card(Modifier.fillMaxWidth()) {
+                    Text(message, Modifier.fillMaxWidth().padding(12.dp), style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
