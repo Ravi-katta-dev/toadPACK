@@ -185,6 +185,7 @@ fun OfflineMapScreen() {
                 }
             }
             override fun onError(error: OfflineRegionError) {
+                region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                 message = "Download error: ${error.message}. Check connection and tap Resume / retry."
                 refresh()
                 MapDownloadService.stop(context)
