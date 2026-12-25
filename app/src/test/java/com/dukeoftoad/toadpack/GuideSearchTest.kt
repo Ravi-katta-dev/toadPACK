@@ -16,6 +16,7 @@ class GuideSearchTest {
         assertEquals("+919876543210", normalizedEmergencyNumber(" +91 98765-43210 "))
         assertEquals(null, normalizedEmergencyNumber("12"))
         assertEquals(null, normalizedEmergencyNumber("911+"))
+        assertEquals(null, normalizedEmergencyNumber("++112"))
         assertEquals(null, normalizedEmergencyNumber("call 112"))
         assertEquals(null, normalizedEmergencyNumber("1234567890123456"))
     }
