@@ -3,6 +3,15 @@ package com.dukeoftoad.toadpack
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.net.Uri
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.android.gms.mlkit.codescanner.GmsBarcodeScanning
+import com.google.android.gms.mlkit.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -299,18 +308,30 @@ private fun localIpv4(): String? {
 @Composable
 fun SharingScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val running = remember { AtomicBoolean(false) }
     val serverSocket = remember { AtomicReference<java.net.ServerSocket?>(null) }
     val ip = remember { localIpv4() }
     var accessToken by rememberSaveable { mutableStateOf("") }
+    var shareAddress by rememberSaveable { mutableStateOf("") }
+    var receiveAddress by rememberSaveable { mutableStateOf("") }
+    var receivedPacks by remember { mutableStateOf<List<String>>(emptyList()) }
     var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
+    var receiveStatus by remember { mutableStateOf("Scan a sender's QR code or enter its private Wi-Fi address.") }
     val currentClient = remember { AtomicReference<Socket?>(null) }
+    val scanner = remember {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+    }
     val localNetworkPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) startLibraryServer(context, ip, running, serverSocket, currentClient, { address, token ->
             accessToken = token
-            status = "Share this address on your Wi-Fi: $address"
+            shareAddress = address
+            status = "Ready to share over the same Wi-Fi network."
         }, { error ->
             status = "Server failed: ${error.message}"
         }) else {
@@ -322,13 +343,14 @@ fun SharingScreen() {
         onDispose { stopLibraryServer(running, serverSocket, currentClient) {} }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Offline sharing")
-        Text("Share downloaded ZIM packs with another device over the local Wi-Fi network.")
-        androidx.compose.material3.Button({
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+        Text("Nearby pack sharing", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
+        Text("Share downloaded ZIM packs over the same Wi-Fi network. The QR code contains a temporary private address; stop sharing to revoke it.")
+        Button(onClick = {
             if (running.get()) {
                 stopLibraryServer(running, serverSocket, currentClient) { status = it }
                 accessToken = ""
+                shareAddress = ""
             } else if (ip == null) {
                 status = "Connect to a Wi-Fi network before sharing."
             } else if (Build.VERSION.SDK_INT >= 37) {
@@ -336,15 +358,111 @@ fun SharingScreen() {
             } else {
                 startLibraryServer(context, ip, running, serverSocket, currentClient, { address, token ->
                     accessToken = token
-                    status = "Share this address on your Wi-Fi: $address"
-                }, { error ->
-                    status = "Server failed: ${error.message}"
-                })
+                    shareAddress = address
+                    status = "Ready to share over the same Wi-Fi network."
+                }, { error -> status = "Server failed: ${error.message}" })
             }
         }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
         Text(status)
-        if (accessToken.isNotEmpty()) Text("The private address contains a temporary access token. Stop sharing to revoke it.")
+        if (shareAddress.isNotBlank()) {
+            val qr = remember(shareAddress) {
+                val matrix = QRCodeWriter().encode(shareAddress, BarcodeFormat.QR_CODE, 512, 512)
+                Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    for (x in 0 until 512) for (y in 0 until 512) {
+                        bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }
+            Image(qr.asImageBitmap(), contentDescription = "QR code for receiving toadPACK files",
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(220.dp))
+            Text("Ask the receiving device to scan this QR code while connected to the same Wi-Fi.")
+        }
+
+        HorizontalDivider()
+        Text("Receive packs in toadPACK", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+        Button(onClick = {
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    barcode.rawValue?.let { receiveAddress = it; receiveStatus = "QR scanned. Tap Find packs." }
+                }
+                .addOnFailureListener { receiveStatus = "QR scan failed: ${it.message}" }
+        }) { Text("Scan sender QR code") }
+        OutlinedTextField(receiveAddress, { receiveAddress = it }, Modifier.fillMaxWidth(),
+            label = { Text("Sender address") }, singleLine = true)
+        Button(enabled = receiveAddress.isNotBlank(), onClick = {
+            receiveStatus = "Looking for available packs…"
+            scope.launch {
+                try {
+                    receivedPacks = withContext(Dispatchers.IO) { listRemotePacks(receiveAddress) }
+                    receiveStatus = if (receivedPacks.isEmpty()) "No downloadable ZIM packs were found at that address."
+                        else "Found ${receivedPacks.size} pack(s). Select one to save it in your Library."
+                } catch (error: Exception) {
+                    receiveStatus = "Could not connect: ${error.message}"
+                }
+            }
+        }) { Text("Find packs") }
+        Text(receiveStatus)
+        receivedPacks.forEach { fileName ->
+            OutlinedButton(onClick = {
+                scope.launch {
+                    receiveStatus = "Receiving $fileName…"
+                    try {
+                        withContext(Dispatchers.IO) { receiveRemotePack(receiveAddress, fileName, context) }
+                        receiveStatus = "Received $fileName. It is now available in Library."
+                    } catch (error: Exception) {
+                        receiveStatus = "Receive failed: ${error.message}"
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Receive $fileName") }
+        }
     }
+}
+
+private fun validatedShareRoot(address: String): String {
+    val uri = Uri.parse(address.trim())
+    require(uri.scheme == "http" && uri.host != null && uri.port in 1..65535) { "Use the sender's private http:// Wi-Fi address." }
+    require(uri.host!!.startsWith("192.168.") || uri.host!!.startsWith("10.") || uri.host!!.startsWith("172.")) {
+        "The sender address must be on a private local network."
+    }
+    require(uri.path.orEmpty().matches(Regex("/share/[A-Za-z0-9-]+/"))) { "The share link is invalid or missing its temporary token." }
+    return address.trim().trimEnd('/') + "/"
+}
+
+private fun listRemotePacks(address: String): List<String> {
+    val root = validatedShareRoot(address)
+    val connection = java.net.URL(root).openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 8000
+    connection.readTimeout = 12000
+    try {
+        require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
+        val html = connection.inputStream.bufferedReader().use { it.readText() }
+        return Regex("href=\"([^\"]+\\.zim)\"", RegexOption.IGNORE_CASE).findAll(html)
+            .mapNotNull { match -> runCatching { java.net.URLDecoder.decode(match.groupValues[1], Charsets.UTF_8.name()) }.getOrNull() }
+            .filter { it.endsWith(".zim", ignoreCase = true) && !it.contains('/') && !it.contains('\\') }
+            .distinct().toList()
+    } finally { connection.disconnect() }
+}
+
+private fun receiveRemotePack(address: String, fileName: String, context: Context) {
+    require(fileName.endsWith(".zim", ignoreCase = true) && !fileName.contains('/') && !fileName.contains('\\')) { "Invalid pack filename." }
+    val root = validatedShareRoot(address)
+    val encoded = java.net.URLEncoder.encode(fileName, Charsets.UTF_8.name()).replace("+", "%20")
+    val connection = java.net.URL(root + encoded).openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 10000
+    connection.readTimeout = 30000
+    val directory = context.getExternalFilesDir(null) ?: error("App storage is unavailable.")
+    val temporary = File(directory, "$fileName.part")
+    val destination = File(directory, fileName)
+    try {
+        require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
+        connection.inputStream.use { input -> temporary.outputStream().buffered().use { output -> input.copyTo(output) } }
+        require(temporary.length() > 0L) { "The received pack is empty." }
+        if (destination.exists()) destination.delete()
+        check(temporary.renameTo(destination)) { "Could not move the received pack into Library." }
+    } catch (error: Exception) {
+        temporary.delete()
+        throw error
+    } finally { connection.disconnect() }
 }
 
 private fun startLibraryServer(
