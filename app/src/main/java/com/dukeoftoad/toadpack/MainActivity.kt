@@ -144,6 +144,15 @@ private fun App() {
     val guides = remember { loadGuides(context) }
     var screen by rememberSaveable { mutableStateOf("home") }
     val stateHolder = rememberSaveableStateHolder()
+    val screenTitle = when (screen) {
+        "library" -> "Library"
+        "tools" -> "Tools"
+        "maps" -> "Offline maps"
+        "ai" -> "Offline answers"
+        "share" -> "Pack sharing"
+        "nearby" -> "Nearby chat"
+        else -> screen.toIntOrNull()?.let { guides.getOrNull(it)?.title } ?: "toadPACK"
+    }
     BackHandler(screen != "home") { screen = "home" }
 
     Scaffold(
@@ -158,8 +167,8 @@ private fun App() {
                         TextButton(onClick = { screen = "home" }) { Text("←  Home") }
                         Spacer(Modifier.width(8.dp))
                         Column {
-                            Text("toadPACK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Offline emergency field kit", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            Text(screenTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("toadPACK  •  Offline emergency field kit", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -391,7 +400,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
             )
         }
         item {
-            Text("Your essentials", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            SectionHeader("Your essentials", "Maps, knowledge, communication, and practical tools.")
         }
         items(tiles.chunked(2)) { row ->
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -401,7 +410,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
             }
         }
         item {
-            Text("First-aid guides", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            SectionHeader("First-aid guides", "Practical steps with links to trusted source material.")
         }
         item {
             OutlinedTextField(
