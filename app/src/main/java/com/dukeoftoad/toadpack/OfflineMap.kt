@@ -257,7 +257,7 @@ fun OfflineMapScreen() {
 
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Offline maps", style = MaterialTheme.typography.headlineMedium)
+        ScreenHeader("Offline maps", "Choose an area, check the estimated size, and save map tiles before you go offline.")
         OutlinedTextField(
             value = placeQuery,
             onValueChange = { placeQuery = it },
@@ -325,7 +325,7 @@ fun OfflineMapScreen() {
                     message.startsWith("Place search failed") || message.startsWith("This area exceeds") ||
                     message.startsWith("Estimated")
             )
-            Text("Saved areas", style = MaterialTheme.typography.titleMedium)
+            SectionHeader("Saved areas", "Resume, view, or remove areas stored on this device.")
             if (regions.isEmpty()) {
                 Text("No saved areas yet. Search for a place, frame the map, name it, then download it.")
             } else {
