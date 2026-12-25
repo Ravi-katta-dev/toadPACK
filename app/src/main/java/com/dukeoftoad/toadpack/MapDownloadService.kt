@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
 
 class MapDownloadService : Service() {
     override fun onCreate() {
@@ -22,7 +24,7 @@ class MapDownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("toadPACK offline map")
+            .setContentTitle("toadPACK offline maps")
             .setContentText("Saving map tiles for offline use")
             .setOngoing(true)
             .build()
@@ -31,7 +33,14 @@ class MapDownloadService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, foregroundServiceType: Int) {
+        // Android 15+ enforces a cumulative time limit for dataSync foreground services.
+        // MapLibre owns the tile work; stop this notification service promptly when timed out.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -46,12 +55,29 @@ class MapDownloadService : Service() {
         private const val NOTIFICATION_ID = 7302
 
         fun start(context: Context) {
-            val intent = Intent(context, MapDownloadService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+            val app = context.applicationContext
+            val intent = Intent(app, MapDownloadService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent) else app.startService(intent)
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, MapDownloadService::class.java))
+            context.applicationContext.stopService(Intent(context.applicationContext, MapDownloadService::class.java))
+        }
+
+        fun reconcile(context: Context) {
+            val app = context.applicationContext
+            runCatching {
+                OfflineManager.getInstance(app).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
+                    override fun onList(offlineRegions: Array<OfflineRegion>?) {
+                        val hasActiveDownloads = offlineRegions.orEmpty().any { it.getDownloadState() == OfflineRegion.STATE_ACTIVE }
+                        if (hasActiveDownloads) start(app) else stop(app)
+                    }
+
+                    override fun onError(error: String) {
+                        // Do not stop a possibly shared download notification on a transient list failure.
+                    }
+                })
+            }
         }
     }
 }
