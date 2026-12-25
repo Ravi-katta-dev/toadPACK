@@ -312,7 +312,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB38F), contentColor = Color(0xFF29140E))
-                    ) { Text("Call ${normalizedEmergencyNumber(emergencyNumber) ?: "112"}") }
+                    ) { Text("Call ${normalizedEmergencyNumber(emergencyNumber) ?: "number"}") }
                 }
             }
         }
