@@ -129,6 +129,7 @@ private fun download(context: Context, url: String) {
         "The catalogue returned an invalid pack filename."
     }
     forget(context, file)
+    File(context.getExternalFilesDir(null), file).delete()
     val request = DownloadManager.Request(uri)
         .setTitle(file)
         .setDescription("Downloading an offline knowledge pack")
@@ -138,7 +139,11 @@ private fun download(context: Context, url: String) {
 }
 
 private fun downloadSource(context: Context, source: SafetySource) {
-    val request = DownloadManager.Request(Uri.parse(source.url))
+    val uri = Uri.parse(source.url)
+    require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Safety references must use HTTPS." }
+    forget(context, source.fileName)
+    File(context.getExternalFilesDir("safety-sources"), source.fileName).delete()
+    val request = DownloadManager.Request(uri)
         .setTitle(source.fileName)
         .setDescription("${source.publisher} — ${source.title}")
         .setMimeType(source.mimeType)
@@ -207,13 +212,25 @@ fun LibraryScreen() {
     var bookmarkPath by remember { mutableStateOf<String?>(null) }
     var bookmarks by remember { mutableStateOf(readBookmarks(context)) }
     var message by remember { mutableStateOf("") }
-    var state by remember { mutableStateOf(downloads(context)) }
-    var progressTick by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf(emptyMap<String, Int>()) }
+    var sourceInfo by remember { mutableStateOf(emptyMap<String, DownloadInfo>()) }
+
+    fun refreshDownloads() {
+        scope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                downloads(context) to safetySources.mapNotNull { source ->
+                    downloadInfo(context, source.fileName)?.let { source.fileName to it }
+                }.toMap()
+            }
+            state = snapshot.first
+            sourceInfo = snapshot.second
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
-            state = downloads(context)
-            progressTick++
-            delay(1000)
+            refreshDownloads()
+            delay(1500)
         }
     }
     open?.let { file ->
@@ -242,6 +259,9 @@ fun LibraryScreen() {
                 }
             }
         }
+        if (files.isEmpty()) item {
+            EmptyStateCard("No offline packs yet", "Download a knowledge pack below while you have internet. It will appear here for offline reading.")
+        }
         item { SectionHeader("Bookmarks", "Pick up where you left off in an offline article.") }
         if (bookmarks.isEmpty()) item { EmptyStateCard("No bookmarks yet", "Open an offline article and tap Bookmark to save it here.") }
         items(bookmarks, key = { "${it.file}|${it.path}" }) { bookmark ->
@@ -267,7 +287,7 @@ fun LibraryScreen() {
                         forget(context, file.name)
                         if (!file.exists() || file.delete()) {
                             message = "Removed ${file.name}"
-                            state = downloads(context)
+                            refreshDownloads()
                         } else {
                             message = "Could not remove ${file.name}"
                         }
@@ -284,15 +304,14 @@ fun LibraryScreen() {
         }
         items(safetySources) { source ->
             val status = state[source.fileName]
-            val info = downloadInfo(context, source.fileName)
-            val refreshProgress = progressTick
+            val info = sourceInfo[source.fileName]
             val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
             val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(source.title, style = MaterialTheme.typography.titleMedium)
                     Text(source.publisher, style = MaterialTheme.typography.bodySmall)
-                    Text(if (refreshProgress >= 0) downloadStatus(status) else "", style = MaterialTheme.typography.labelMedium)
+                    Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (info != null && info.total > 0 && info.status != DownloadManager.STATUS_SUCCESSFUL) {
                         LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         Text("${info.downloaded / 1024} KB / ${info.total / 1024} KB", style = MaterialTheme.typography.labelSmall)
@@ -314,7 +333,7 @@ fun LibraryScreen() {
                             } catch (e: Exception) {
                                 "Could not open or download source: ${e.message}"
                             }
-                            state = downloads(context)
+                            refreshDownloads()
                         }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Cancel" else if (status == DownloadManager.STATUS_FAILED) "Retry" else "Download") }
                         TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))) }) {
                             Text("View online")
