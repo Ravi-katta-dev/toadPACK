@@ -8,7 +8,7 @@
       "Boiling does not remove chemicals or fuel. Do not drink water contaminated with them."
     ],
     "source": "US CDC emergency water guidance",
-    "sourceUrl": "https://www.cdc.gov/water-emergency/about/index.html",
+    "sourceUrl": "https://www.cdc.gov/natural-disasters/psa-toolkit/boil-water-advisory.html",
     "sourceDate": "Reviewed 2026-08-26 (CDC boil-water PSA)"
   },
   {
@@ -108,6 +108,6 @@
     ],
     "source": "Ready.gov shelter guidance and CDC carbon monoxide safety guidance",
     "sourceUrl": "https://www.cdc.gov/niosh/carbon-monoxide/about/",
-    "sourceDate": "Accessed 2026-12-25; page updated 2026"
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   }
 ]
