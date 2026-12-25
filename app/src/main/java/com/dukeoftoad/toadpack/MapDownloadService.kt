@@ -3,6 +3,7 @@ package com.dukeoftoad.toadpack
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -25,7 +26,14 @@ class MapDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val openApp = PendingIntent.getActivity(
+            this,
+            7302,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = Notification.Builder(this, CHANNEL)
+            .setContentIntent(openApp)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("toadPACK offline maps")
             .setContentText("Saving map tiles for offline use")
@@ -43,9 +51,16 @@ class MapDownloadService : Service() {
         // Android 15+ enforces a cumulative time limit for dataSync foreground services.
         // MapLibre owns the tile work; stop this notification service promptly when timed out.
         stopForeground(STOP_FOREGROUND_REMOVE)
+        val openApp = PendingIntent.getActivity(
+            this,
+            TIMEOUT_NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         getSystemService(NotificationManager::class.java).notify(
             TIMEOUT_NOTIFICATION_ID,
             Notification.Builder(this, CHANNEL)
+                .setContentIntent(openApp)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("Map download needs attention")
                 .setContentText("Android reached the background time limit. Open toadPACK to check saved areas and resume if needed.")
