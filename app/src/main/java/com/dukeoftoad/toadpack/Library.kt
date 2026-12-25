@@ -2,6 +2,7 @@ package com.dukeoftoad.toadpack
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Xml
 import android.webkit.WebResourceRequest
@@ -31,6 +32,15 @@ import java.io.File
 import java.net.URL
 
 private const val BASE = "https://zim.local/"
+
+private data class SafetySource(val title: String, val publisher: String, val url: String, val fileName: String, val mimeType: String)
+
+// Official reference material is fetched on demand and stored for offline use.
+private val safetySources = listOf(
+    SafetySource("Campfire safety", "National Fire Protection Association", "https://www.nfpa.org/-/media/project/storefront/catalog/files/safety-tip-sheets/campingfiresafetytips.pdf?rev=336561416e104186a41a40b07cdc7b8d", "nfpa-campfire-safety.pdf", "application/pdf"),
+    SafetySource("Emergency preparedness and severe weather", "Ready.gov / FEMA", "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf", "readygov-emergency-preparedness.pdf", "application/pdf"),
+    SafetySource("Power outage and carbon monoxide safety", "US Centers for Disease Control and Prevention", "https://www.cdc.gov/natural-disasters/response/what-to-do-protect-yourself-during-a-power-outage.html", "cdc-power-outage-safety.html", "text/html")
+)
 
 private val packs = listOf(
     "Wikipedia: top 100 (small, good for testing)" to "wikipedia_en_100",
@@ -64,6 +74,34 @@ private fun download(context: Context, url: String) {
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, null, file)
     context.getSystemService(DownloadManager::class.java).enqueue(request)
+}
+
+private fun downloadSource(context: Context, source: SafetySource) {
+    val request = DownloadManager.Request(Uri.parse(source.url))
+        .setTitle(source.fileName)
+        .setDescription("${source.publisher} — ${source.title}")
+        .setMimeType(source.mimeType)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalFilesDir(context, "safety-sources", source.fileName)
+    context.getSystemService(DownloadManager::class.java).enqueue(request)
+}
+
+private fun openDownloadedSource(context: Context, fileName: String, mimeType: String) {
+    val manager = context.getSystemService(DownloadManager::class.java)
+    manager.query(DownloadManager.Query()).use { cursor ->
+        while (cursor.moveToNext()) {
+            if (cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == fileName &&
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+            ) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))
+                val uri = manager.getUriForDownloadedFile(id) ?: return
+                val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(Intent.createChooser(intent, "Open safety reference"))
+                return
+            }
+        }
+    }
 }
 
 private fun downloadStatus(status: Int?): String = when (status) {
@@ -143,6 +181,45 @@ fun LibraryScreen() {
         }
         state.filterKeys { it.endsWith(".zim") && it !in files.map(File::getName) }.forEach { (name, status) ->
             item { Text("$name — ${downloadStatus(status)}") }
+        }
+        item {
+            Spacer(Modifier.height(12.dp))
+            Text("Safety sources", style = MaterialTheme.typography.titleLarge)
+            Text("Official online references. Download once to keep a copy available offline.", style = MaterialTheme.typography.bodySmall)
+        }
+        items(safetySources) { source ->
+            val status = state[source.fileName]
+            val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
+            val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(source.title, style = MaterialTheme.typography.titleMedium)
+                    Text(source.publisher, style = MaterialTheme.typography.bodySmall)
+                    Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            message = try {
+                                if (downloaded) {
+                                    openDownloadedSource(context, source.fileName, source.mimeType)
+                                    "Opening ${source.fileName}"
+                                } else if (inProgress) {
+                                    "${source.fileName} is already downloading"
+                                } else {
+                                    forget(context, source.fileName)
+                                    downloadSource(context, source)
+                                    "Downloading ${source.fileName}. Check the notification for progress."
+                                }
+                            } catch (e: Exception) {
+                                "Could not open or download source: ${e.message}"
+                            }
+                            state = downloads(context)
+                        }) { Text(if (downloaded) "Open offline copy" else if (inProgress) "Downloading" else "Download") }
+                        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))) }) {
+                            Text("View online")
+                        }
+                    }
+                }
+            }
         }
         item { Text("Download a pack (use Wi-Fi for large ones)") }
         items(packs) { (label, name) ->
