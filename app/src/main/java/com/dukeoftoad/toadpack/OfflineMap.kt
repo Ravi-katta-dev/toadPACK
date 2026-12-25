@@ -178,7 +178,7 @@ fun OfflineMapScreen() {
                 message = if (status.isComplete) {
                     region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                     refresh()
-                    MapDownloadService.stop(context)
+                    MapDownloadService.reconcile(context)
                     "Saved offline: $size."
                 } else {
                     "Downloading in background: $done of ${if (required > 0) required else "…"} resources, $size saved."
