@@ -117,7 +117,7 @@ class MapDownloadService : Service() {
         fun notifyCompleted(context: Context, areaName: String, savedSize: String) {
             val app = context.applicationContext
             if (!ToadNotifications.hasPermission(app)) return
-            val notification = Notification.Builder(app, CHANNEL)
+            val notification = Notification.Builder(app, ToadNotifications.MAPS_ALERTS_CHANNEL)
                 .setContentIntent(openAppIntent(app, COMPLETED_NOTIFICATION_ID))
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle("Offline map ready")
@@ -131,7 +131,7 @@ class MapDownloadService : Service() {
         fun notifyFailed(context: Context, areaName: String, reason: String) {
             val app = context.applicationContext
             if (!ToadNotifications.hasPermission(app)) return
-            val notification = Notification.Builder(app, CHANNEL)
+            val notification = Notification.Builder(app, ToadNotifications.MAPS_ALERTS_CHANNEL)
                 .setContentIntent(openAppIntent(app, FAILED_NOTIFICATION_ID))
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle("Offline map download needs attention")
