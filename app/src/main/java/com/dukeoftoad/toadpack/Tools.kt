@@ -43,7 +43,7 @@ fun ToolsScreen() {
         previousSos = sos
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        ScreenHeader("Tools", "Quick field tools for orientation, signaling, and responder information.")
         if (sosStatus.isNotBlank()) StatusBanner(sosStatus, isError = true)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -54,9 +54,9 @@ fun ToolsScreen() {
                 ) { Text(if (sos) "Stop SOS signal" else "Start SOS signal") }
             }
         }
-        Text("Compass", style = MaterialTheme.typography.headlineSmall)
+        SectionHeader("Compass", "Use the heading as a guide; nearby metal and calibration affect accuracy.")
         Compass()
-        Text("Medical card", style = MaterialTheme.typography.headlineSmall)
+        SectionHeader("Medical card", "A quick-read summary for responders, stored only on this device.")
         Text("A quick-read summary for responders. Add only information you want visible on this device.")
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
