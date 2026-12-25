@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -186,6 +187,8 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
         } finally {
             archive.dispose()
         }
+        }
+    }
     return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
 }
 
