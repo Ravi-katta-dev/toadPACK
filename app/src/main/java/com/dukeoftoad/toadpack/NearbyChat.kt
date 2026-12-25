@@ -151,8 +151,19 @@ fun NearbyChatScreen() {
         Text("Nearby chat")
         Text("Check the matching verification code on both phones before accepting. Text messages stay peer-to-peer.")
         Button(onClick = {
-            permissionLauncher.launch(nearbyPermissions())
-        }) { Text("Start nearby discovery") }
+            if (discovering) {
+                client.stopAdvertising()
+                client.stopDiscovery()
+                client.stopAllEndpoints()
+                discovering = false
+                connectedEndpoint = null
+                pendingEndpoint = null
+                verificationDigits = ""
+                status = "Discovery stopped."
+            } else {
+                permissionLauncher.launch(nearbyPermissions())
+            }
+        }) { Text(if (discovering) "Stop discovery" else "Start nearby discovery") }
         pendingEndpoint?.let { endpoint ->
             Text("Verification code: $verificationDigits")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
