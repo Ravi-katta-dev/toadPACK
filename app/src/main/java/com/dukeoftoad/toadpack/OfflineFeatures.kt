@@ -183,10 +183,9 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                         }
                     }
                 }
+            } finally {
+                archive.dispose()
             }
-        } finally {
-            archive.dispose()
-        }
         }
     }
     return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
