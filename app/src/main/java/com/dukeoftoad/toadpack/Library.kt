@@ -342,9 +342,24 @@ private fun Reader(file: File, initialPath: String? = null, onBookmark: (String,
     val results = remember(query, fullText) {
         if (query.isBlank()) emptyList() else runCatching {
             if (fullText && archive.hasFulltextIndex()) {
+                val queryObject = Query(query)
                 val searcher = Searcher(archive)
-                val found = searcher.search(Query(query)).getResults(0, 20)
-                buildList { while (size < 20 && found.hasNext()) { val entry = found.next(); add(entry.title to entry.path) } }
+                try {
+                    val search = searcher.search(queryObject)
+                    try {
+                        val found = search.getResults(0, 20)
+                        try {
+                            buildList { while (size < 20 && found.hasNext()) { val entry = found.next(); add(entry.title to entry.path) } }
+                        } finally {
+                            found.dispose()
+                        }
+                    } finally {
+                        search.dispose()
+                    }
+                } finally {
+                    searcher.dispose()
+                    queryObject.dispose()
+                }
             } else {
                 val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
                 buildList { while (size < 20 && found.hasNext()) found.next().let { add(it.title to it.path) } }
