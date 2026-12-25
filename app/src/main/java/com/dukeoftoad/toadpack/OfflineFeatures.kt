@@ -276,7 +276,7 @@ fun OfflineAIScreen() {
             Text(if (modelPath == null) "Add optional local answer model" else "Replace local answer model")
         }
         Text("A compatible .litertlm model is optional and downloaded separately. Source search and excerpts work without it.")
-        Text(status, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        StatusBanner(status, isError = status.contains("failed", true) || status.contains("could not", true))
         if (answer.isNotBlank()) {
             Text("Answer", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Text(answer)
