@@ -10,6 +10,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,60 +88,70 @@ class MainActivity : ComponentActivity() {
 private fun App() {
     val context = LocalContext.current
     val guides = remember { loadGuides(context) }
-    var open by rememberSaveable { mutableIntStateOf(-1) }
-    var library by rememberSaveable { mutableStateOf(false) }
-    var tools by rememberSaveable { mutableStateOf(false) }
-    var offlineAi by rememberSaveable { mutableStateOf(false) }
-    var share by rememberSaveable { mutableStateOf(false) }
-    var maps by rememberSaveable { mutableStateOf(false) }
-    var nearby by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.safeDrawingPadding().padding(20.dp)) {
-        if (nearby) {
-            BackHandler { nearby = false }
-            NearbyChatScreen()
-        } else if (maps) {
-            BackHandler { maps = false }
-            OfflineMapScreen()
-        } else if (share) {
-            BackHandler { share = false }
-            SharingScreen()
-        } else if (offlineAi) {
-            BackHandler { offlineAi = false }
-            OfflineAIScreen()
-        } else if (tools) {
-            BackHandler { tools = false }
-            ToolsScreen()
-        } else if (library) {
-            BackHandler { library = false }
-            LibraryScreen()
-        } else if (open < 0) Home(
-            guides,
-            onLibrary = { library = true },
-            onTools = { tools = true },
-            onOfflineAi = { offlineAi = true },
-            onShare = { share = true },
-            onMaps = { maps = true },
-            onNearby = { nearby = true },
-            onOpen = { open = it }
-        )
-        else {
-            BackHandler { open = -1 }
-            GuideScreen(guides[open])
+    var screen by rememberSaveable { mutableStateOf("home") }
+    val saved = rememberSaveableStateHolder()
+    BackHandler(screen != "home") { screen = "home" }
+    AnimatedContent(
+        targetState = screen,
+        modifier = Modifier.safeDrawingPadding().padding(20.dp),
+        transitionSpec = {
+            if (targetState != "home") {
+                (slideInHorizontally(tween(300)) { it / 4 } + fadeIn(tween(300))) togetherWith fadeOut(tween(150))
+            } else {
+                (fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.95f)) togetherWith
+                    (slideOutHorizontally(tween(250)) { it / 4 } + fadeOut(tween(200)))
+            }
+        },
+        label = "screen"
+    ) { target ->
+        saved.SaveableStateProvider(target) {
+            Box(Modifier.fillMaxSize()) {
+                when (target) {
+                    "home" -> Home(guides) { screen = it }
+                    "library" -> LibraryScreen()
+                    "tools" -> ToolsScreen()
+                    "maps" -> OfflineMapScreen()
+                    "ai" -> OfflineAIScreen()
+                    "share" -> SharingScreen()
+                    "nearby" -> NearbyChatScreen()
+                    else -> GuideScreen(guides[target.toInt()])
+                }
+            }
         }
     }
 }
 
+// Gradient card that shrinks slightly while pressed.
 @Composable
-private fun Home(
-    guides: List<Guide>,
-    onLibrary: () -> Unit,
-    onTools: () -> Unit,
-    onOfflineAi: () -> Unit,
-    onShare: () -> Unit,
-    onMaps: () -> Unit,
-    onNearby: () -> Unit,
-    onOpen: (Int) -> Unit
-) {
+private fun Tile(title: String, hint: String, modifier: Modifier, accent: Color = Color(0xFF2A2721), onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(stiffness = 600f), label = "press")
+    val top by animateColorAsState(accent, tween(300), label = "accent")
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(top, Color(0xFF151411))))
+            .clickable(interaction, LocalIndication.current, onClick = onClick)
+            .padding(18.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(hint, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private val tiles = listOf(
+    Triple("library", "Library", "Wikipedia packs"),
+    Triple("maps", "Map", "Saved areas"),
+    Triple("tools", "Tools", "Compass, medical card"),
+    Triple("ai", "Answers", "From your sources"),
+    Triple("nearby", "Nearby chat", "No internet needed"),
+    Triple("share", "Sharing", "Send packs over Wi-Fi")
+)
+
+@Composable
+private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var sos by remember { mutableStateOf(false) }
@@ -130,29 +160,27 @@ private fun Home(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black) }
         item {
-            Button({ context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) },
-                Modifier.fillMaxWidth().height(72.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6A2B))) {
-                Text("HELP NOW — Call 112", style = MaterialTheme.typography.headlineSmall)
+            Tile("Help now", "Call 112", Modifier.fillMaxWidth(), Color(0xFFD9480F)) {
+                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))
             }
         }
         item {
-            OutlinedButton({ sos = !sos }, Modifier.fillMaxWidth().height(56.dp)) {
-                Text(if (sos) "Stop SOS light" else "Start SOS light")
+            Tile(
+                if (sos) "Stop SOS light" else "Start SOS light", "Flashes the torch",
+                Modifier.fillMaxWidth(), if (sos) Color(0xFFB8860B) else Color(0xFF2A2721)
+            ) { sos = !sos }
+        }
+        items(tiles.chunked(2)) { row ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (key, title, hint) ->
+                    Tile(title, hint, Modifier.weight(1f).fillMaxHeight()) { onOpen(key) }
+                }
             }
         }
-        item { OutlinedButton(onLibrary, Modifier.fillMaxWidth().height(56.dp)) { Text("Library") } }
-        item { OutlinedButton(onTools, Modifier.fillMaxWidth().height(56.dp)) { Text("Compass and medical card") } }
-        item { OutlinedButton(onMaps, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline map") } }
-        item { OutlinedButton(onOfflineAi, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline answer") } }
-        item { OutlinedButton(onShare, Modifier.fillMaxWidth().height(56.dp)) { Text("Offline sharing") } }
-        item { OutlinedButton(onNearby, Modifier.fillMaxWidth().height(56.dp)) { Text("Nearby chat") } }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search guides") }) }
         if (shown.isEmpty()) item { Text("No guide matches. Try a shorter word.") }
         items(shown) { i ->
-            Card(Modifier.fillMaxWidth().clickable { onOpen(i) }) {
-                Text(guides[i].title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
-            }
+            Tile(guides[i].title, "Guide", Modifier.fillMaxWidth().animateItem()) { onOpen(i.toString()) }
         }
     }
 }

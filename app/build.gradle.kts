@@ -9,9 +9,19 @@ android {
         applicationId = "com.dukeoftoad.toadpack"
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.7.0"
+        // Each CI run gets a higher code, so Android accepts it as an update.
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
+        versionName = "0.8.0"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "toadpack"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
