@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -28,26 +34,83 @@ import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.offline.*
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.*
 
 private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val MAX_REGION_TILES = 6000L
+private const val ESTIMATED_BYTES_PER_TILE = 20_000L
+
+private data class PlaceResult(val name: String, val latitude: Double, val longitude: Double)
 
 private fun hasLocation(context: Context) =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-        PackageManager.PERMISSION_GRANTED
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("MissingPermission")
 private fun showPosition(context: Context, map: MapLibreMap) {
     val style = map.style ?: return
     if (!hasLocation(context)) return
-    map.locationComponent.activateLocationComponent(
-        LocationComponentActivationOptions.builder(context, style).build()
-    )
+    map.locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
     map.locationComponent.isLocationComponentEnabled = true
     map.locationComponent.cameraMode = CameraMode.TRACKING
     val manager = context.getSystemService(LocationManager::class.java)
     manager.getProviders(true).firstNotNullOfOrNull { manager.getLastKnownLocation(it) }?.let {
         map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
     }
+}
+
+private fun findPlaces(query: String): List<PlaceResult> {
+    val encoded = URLEncoder.encode(query, "UTF-8")
+    val connection = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&limit=6").openConnection() as HttpURLConnection
+    return try {
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 12_000
+        connection.setRequestProperty("User-Agent", "toadPACK-Android/0.9 (offline emergency map place search)")
+        connection.setRequestProperty("Accept", "application/json")
+        if (connection.responseCode !in 200..299) error("Place search returned HTTP ${connection.responseCode}")
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val array = JSONArray(body)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val lat = item.optString("lat").toDoubleOrNull() ?: continue
+                val lon = item.optString("lon").toDoubleOrNull() ?: continue
+                add(PlaceResult(item.optString("display_name", "Place"), lat, lon))
+            }
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun tileX(longitude: Double, zoom: Int): Int =
+    floor((longitude + 180.0) / 360.0 * (1 shl zoom)).toInt()
+
+private fun tileY(latitude: Double, zoom: Int): Int {
+    val lat = latitude.coerceIn(-85.0511, 85.0511) * Math.PI / 180.0
+    return floor((1.0 - ln(tan(lat) + 1.0 / cos(lat)) / Math.PI) / 2.0 * (1 shl zoom)).toInt()
+}
+
+private fun estimateTiles(bounds: org.maplibre.android.geometry.LatLngBounds, minZoom: Int, maxZoom: Int): Long {
+    var total = 0L
+    for (zoom in minZoom..maxZoom) {
+        val x1 = tileX(bounds.longitudeWest, zoom)
+        val x2 = tileX(bounds.longitudeEast, zoom)
+        val y1 = tileY(bounds.latitudeNorth, zoom)
+        val y2 = tileY(bounds.latitudeSouth, zoom)
+        val width = if (x2 >= x1) x2 - x1 + 1 else (1 shl zoom) - x1 + x2 + 1
+        total += width.toLong() * (abs(y2 - y1) + 1L)
+        if (total > MAX_REGION_TILES) return total
+    }
+    return total
+}
+
+private fun prettyBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1_000_000_000.0)
+    bytes >= 1_000_000 -> "%.0f MB".format(bytes / 1_000_000.0)
+    else -> "%.0f KB".format(bytes / 1_000.0)
 }
 
 @Composable
@@ -59,9 +122,16 @@ fun OfflineMapScreen() {
         return
     }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var regions by remember { mutableStateOf(emptyList<OfflineRegion>()) }
-    var message by remember { mutableStateOf("Zoom in to your area, then save it.") }
+    var message by remember { mutableStateOf("Search for a place or move the map, name the area, then save it.") }
+    var areaName by rememberSaveable { mutableStateOf("My offline area") }
+    var placeQuery by rememberSaveable { mutableStateOf("") }
+    var placeResults by remember { mutableStateOf(emptyList<PlaceResult>()) }
+    var searching by remember { mutableStateOf(false) }
+    var estimatedTiles by remember { mutableLongStateOf(0L) }
+    var estimatedSize by remember { mutableLongStateOf(0L) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         map?.let { showPosition(context, it) }
         if (!hasLocation(context)) message = "Location permission was not granted."
@@ -82,106 +152,163 @@ fun OfflineMapScreen() {
     DisposableEffect(mapView) {
         mapView.onStart()
         mapView.onResume()
-        onDispose {
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
-        }
+        onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
     }
     val manager = remember { MapLibre.getInstance(context); OfflineManager.getInstance(context) }
 
     fun refresh() = manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
-        override fun onList(offlineRegions: Array<OfflineRegion>?) {
-            regions = offlineRegions?.toList().orEmpty()
-        }
-
-        override fun onError(error: String) {
-            message = error
-        }
+        override fun onList(offlineRegions: Array<OfflineRegion>?) { regions = offlineRegions?.toList().orEmpty() }
+        override fun onError(error: String) { message = "Could not list saved areas: $error" }
     })
 
     fun start(region: OfflineRegion) {
         region.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) {
-                val mb = status.completedResourceSize / 1_000_000
-                if (status.isComplete) {
-                    message = "Saved for offline use ($mb MB)."
+                val done = status.completedResourceCount
+                val required = status.requiredResourceCount
+                val size = prettyBytes(status.completedResourceSize)
+                message = if (status.isComplete) {
                     region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                    refresh()
+                    "Saved offline: $size."
                 } else {
-                    message = "Saving… ${status.completedResourceCount} of ${status.requiredResourceCount} files, $mb MB. Keep the app open."
+                    "Downloading in background: $done of ${if (required > 0) required else "…"} resources, $size saved."
                 }
             }
-
             override fun onError(error: OfflineRegionError) {
-                message = "Download problem: ${error.message}"
+                message = "Download error (code ${error.reason}): ${error.message}. Check connection and tap Retry."
+                refresh()
             }
-
             override fun mapboxTileCountLimitExceeded(limit: Long) {
-                message = "Area too large. Delete a region or zoom in."
+                region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                message = "This area exceeds the map tile limit ($limit). Zoom in or save a smaller area."
             }
         })
         region.setDownloadState(OfflineRegion.STATE_ACTIVE)
+        message = "Download queued. It can continue while you use other apps; keep network access available."
     }
 
     fun save() {
         val m = map ?: return
-        val zoom = m.cameraPosition.zoom
+        val zoom = m.cameraPosition.zoom.toInt().coerceAtLeast(10)
+        val bounds = m.projection.visibleRegion.latLngBounds
+        val count = estimateTiles(bounds, zoom, 15)
+        estimatedTiles = count
+        estimatedSize = count * ESTIMATED_BYTES_PER_TILE
         if (zoom < 10) {
-            message = "Zoom in further first (to about city level)."
+            message = "Zoom in to at least city level before saving."
             return
         }
-        val definition = OfflineTilePyramidRegionDefinition(
-            STYLE, m.projection.visibleRegion.latLngBounds, zoom, 15.0,
-            context.resources.displayMetrics.density
-        )
+        if (count > MAX_REGION_TILES) {
+            message = "Estimated $count tiles. This exceeds the safe limit; zoom in or reduce the visible area."
+            return
+        }
+        val cleanName = areaName.trim()
+        if (cleanName.isBlank()) {
+            message = "Enter a name for this offline area."
+            return
+        }
+        val existing = regions.firstOrNull { runCatching { JSONObject(String(it.metadata)).optString("name") == cleanName }.getOrDefault(false) }
+        if (existing != null) {
+            message = "An area named '$cleanName' already exists. Rename it or delete the old copy first."
+            return
+        }
+        val definition = OfflineTilePyramidRegionDefinition(STYLE, bounds, zoom.toDouble(), 15.0, context.resources.displayMetrics.density)
         val target = m.cameraPosition.target ?: return
-        val name = "Area %.3f, %.3f".format(target.latitude, target.longitude)
-        message = "Starting download…"
-        manager.createOfflineRegion(definition, name.toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
+        val metadata = JSONObject()
+            .put("name", cleanName)
+            .put("latitude", target.latitude)
+            .put("longitude", target.longitude)
+            .put("minZoom", zoom)
+            .put("maxZoom", 15)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        message = "Creating '$cleanName'…"
+        manager.createOfflineRegion(definition, metadata, object : OfflineManager.CreateOfflineRegionCallback {
             override fun onCreate(offlineRegion: OfflineRegion) {
-                start(offlineRegion)
                 refresh()
+                start(offlineRegion)
             }
-
-            override fun onError(error: String) {
-                message = error
-            }
+            override fun onError(error: String) { message = "Could not create area: $error" }
         })
     }
 
+    fun displayName(region: OfflineRegion): String = runCatching {
+        JSONObject(String(region.metadata)).optString("name").takeIf(String::isNotBlank)
+    }.getOrNull() ?: String(region.metadata).ifBlank { "Unnamed area" }
+
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(map) {
+        snapshotFlow { map?.let { it.cameraPosition.zoom to it.projection.visibleRegion.latLngBounds } }
+            .collect { snapshot ->
+                if (snapshot != null) {
+                    val (zoom, bounds) = snapshot
+                    val minZoom = zoom.toInt().coerceAtLeast(10)
+                    val count = estimateTiles(bounds, minZoom, 15)
+                    estimatedTiles = count
+                    estimatedSize = count * ESTIMATED_BYTES_PER_TILE
+                }
+            }
+    }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = placeQuery, onValueChange = { placeQuery = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Find a place") },
+            trailingIcon = {
+                TextButton(enabled = !searching && placeQuery.isNotBlank(), onClick = {
+                    searching = true
+                    placeResults = emptyList()
+                    scope.launch {
+                        try {
+                            placeResults = withContext(Dispatchers.IO) { findPlaces(placeQuery.trim()) }
+                            message = if (placeResults.isEmpty()) "No places found. Try a nearby town or landmark." else "Choose a result to move the map."
+                        } catch (error: Exception) {
+                            message = "Place search failed: ${error.message}"
+                        } finally { searching = false }
+                    }
+                }) { Text(if (searching) "Searching…" else "Search") }
+            }
+        )
+        placeResults.take(4).forEach { place ->
+            TextButton(onClick = {
+                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), 13.0))
+                areaName = place.name.substringBefore(",").take(60)
+                placeResults = emptyList()
+            }, modifier = Modifier.fillMaxWidth()) { Text(place.name, maxLines = 2) }
+        }
+        OutlinedTextField(areaName, { areaName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Offline area name") })
         AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { mapView })
+        Text("Estimated download: ${estimatedTiles} tiles • about ${prettyBytes(estimatedSize)}", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ save() }, enabled = map != null) { Text("Save this area") }
+            Button({ save() }, enabled = map != null) { Text("Download area") }
             OutlinedButton({
-                permission.launch(
-                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                )
+                permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }) { Text("My location") }
         }
         Text(message)
-        TextButton({ importing = true }) { Text("Use an imported PMTiles file") }
-        Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+        Text("Saved areas", style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
             regions.forEach { region ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(String(region.metadata), Modifier.weight(1f))
+                    Text(displayName(region), Modifier.weight(1f), maxLines = 2)
                     TextButton({
                         region.definition.bounds?.let { map?.moveCamera(CameraUpdateFactory.newLatLngBounds(it, 0)) }
                     }) { Text("Show") }
-                    TextButton({ start(region) }) { Text("Resume") }
+                    TextButton({ start(region) }) { Text("Retry") }
                     TextButton({
                         region.setObserver(null)
                         region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                         region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
-                            override fun onDelete() { refresh() }
-                            override fun onError(error: String) { message = error }
+                            override fun onDelete() { refresh(); message = "Deleted ${displayName(region)}." }
+                            override fun onError(error: String) { message = "Could not delete area: $error" }
                         })
                     }) { Text("Delete") }
                 }
             }
         }
-        Text("Map data © OpenStreetMap contributors, tiles by OpenFreeMap")
+        Text("Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors, tiles by OpenFreeMap.")
+        TextButton({ importing = true }) { Text("Use an imported PMTiles file") }
     }
 }
