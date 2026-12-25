@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -126,7 +127,14 @@ internal fun notifySosState(context: Context, active: Boolean) {
     if (android.os.Build.VERSION.SDK_INT >= 33 &&
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) return
+    val openApp = PendingIntent.getActivity(
+        context,
+        1001,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
     val notification = Notification.Builder(context, "toadpack_alerts")
+        .setContentIntent(openApp)
         .setSmallIcon(android.R.drawable.ic_dialog_alert)
         .setContentTitle(if (active) "toadPACK SOS light active" else "toadPACK SOS light stopped")
         .setContentText(
