@@ -18,11 +18,12 @@ android {
     val storePasswordValue = System.getenv("KEYSTORE_PASSWORD")
     val keyAliasValue = System.getenv("KEY_ALIAS")
     val keyPasswordValue = System.getenv("KEY_PASSWORD")
-    if (!keystore.isNullOrBlank() && !storePasswordValue.isNullOrBlank() &&
-        !keyAliasValue.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()
-    ) {
-        signingConfigs.getByName("debug") {
-            storeFile = file(keystore)
+    val releaseSigningConfigured = !keystore.isNullOrBlank() &&
+        !storePasswordValue.isNullOrBlank() && !keyAliasValue.isNullOrBlank() &&
+        !keyPasswordValue.isNullOrBlank()
+    if (releaseSigningConfigured) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore!!)
             storePassword = storePasswordValue
             keyAlias = keyAliasValue
             keyPassword = keyPasswordValue
@@ -32,6 +33,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 }
 dependencies {
