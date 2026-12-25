@@ -246,7 +246,7 @@ private fun GuideScreen(guide: Guide) {
 }
 
 @Composable
-private fun Sos(active: Boolean, onUnavailable: () -> Unit) {
+internal fun Sos(active: Boolean, onUnavailable: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
