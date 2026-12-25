@@ -3,11 +3,30 @@ package com.dukeoftoad.toadpack
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.net.Uri
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -24,7 +43,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import org.kiwix.libkiwix.JNIKiwix
+import org.kiwix.libzim.Archive
+import org.kiwix.libzim.Query
+import org.kiwix.libzim.Searcher
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -86,145 +108,230 @@ internal fun isRestrictedModelTopic(question: String, sourceTitle: String, sourc
             sourceText.contains(term, ignoreCase = true)
     }
 
+internal data class OfflineEvidence(val title: String, val source: String, val excerpt: String)
+
+internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, question: String): List<OfflineEvidence> {
+    val terms = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+    if (terms.isEmpty()) return emptyList()
+    val results = mutableListOf<Pair<Int, OfflineEvidence>>()
+
+    guides.forEach { guide ->
+        val text = guide.steps.joinToString(" ")
+        val score = terms.count { (guide.title + " " + text).contains(it, ignoreCase = true) }
+        if (score > 0) {
+            val excerpt = retrieveEvidence(text, question) ?: text.take(1200)
+            results += score to OfflineEvidence(guide.title, guide.source, excerpt.take(1800))
+        }
+    }
+
+    JNIKiwix(context.applicationContext)
+    val packs = context.getExternalFilesDir(null)?.listFiles()
+        .orEmpty().filter { it.isFile && it.extension.equals("zim", ignoreCase = true) }
+    packs.forEach { file ->
+        runCatching {
+            val archive = Archive(file.absolutePath)
+            try {
+                if (archive.hasFulltextIndex()) {
+                    val queryObject = Query(question)
+                    val searcher = Searcher(archive)
+                    try {
+                        val search = searcher.search(queryObject)
+                        try {
+                            val found = search.getResults(0, 6)
+                            try {
+                                while (found.hasNext()) {
+                                    val entry = found.next()
+                                    val item = archive.getEntryByPath(entry.path).getItem(true)
+                                    val html = String(item.data.data, Charsets.UTF_8)
+                                    val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                        android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                                    } else {
+                                        @Suppress("DEPRECATION")
+                                        android.text.Html.fromHtml(html).toString()
+                                    }.replace(Regex("\\s+"), " ").trim()
+                                    val excerpt = retrieveEvidence(plain, question) ?: plain.take(1200)
+                                    if (excerpt.isNotBlank()) {
+                                        val score = terms.count { (entry.title + " " + excerpt).contains(it, ignoreCase = true) }
+                                        results += score.coerceAtLeast(1) to OfflineEvidence(entry.title, file.name, excerpt.take(1800))
+                                    }
+                                }
+                            } finally { found.dispose() }
+                        } finally { search.dispose() }
+                    } finally {
+                        searcher.dispose()
+                        queryObject.dispose()
+                    }
+                } else {
+                    terms.take(4).forEach { term ->
+                        val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
+                        try {
+                            var count = 0
+                            while (found.hasNext() && count++ < 2) {
+                                val entry = found.next()
+                                val item = archive.getEntryByPath(entry.path).getItem(true)
+                                val html = String(item.data.data, Charsets.UTF_8)
+                                val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                    android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    android.text.Html.fromHtml(html).toString()
+                                }.replace(Regex("\\s+"), " ").trim()
+                                if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                            }
+                        } finally {
+                            found.dispose()
+                        }
+                    }
+                }
+            } finally {
+                archive.dispose()
+            }
+        }
+    }
+    return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
+}
+
 @Composable
 fun OfflineAIScreen() {
     val context = LocalContext.current
     val guides = remember { loadGuides(context) }
     val scope = rememberCoroutineScope()
+    val modelPrefs = remember { context.getSharedPreferences("offline_ai", Context.MODE_PRIVATE) }
     var question by rememberSaveable { mutableStateOf("") }
-    var sourceTitle by rememberSaveable { mutableStateOf("") }
-    var sourceText by remember { mutableStateOf("") }
-    var modelPath by rememberSaveable { mutableStateOf<File?>(null) }
+    var modelPath by rememberSaveable { mutableStateOf(modelPrefs.getString("model_path", "").orEmpty()) }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
     var answer by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf("Import a compatible .litertlm model to enable local generation.") }
+    var evidence by remember { mutableStateOf<List<OfflineEvidence>>(emptyList()) }
+    var status by rememberSaveable { mutableStateOf("Ask a question to search bundled guides and downloaded ZIM packs on this device.") }
     var busy by remember { mutableStateOf(false) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                status = "Importing model…"
-                try {
-                    val imported = withContext(Dispatchers.IO) {
-                        val directory = File(context.filesDir, "models").apply { mkdirs() }
-                        val temporary = File(directory, "toadpack-model.litertlm.part")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            temporary.outputStream().buffered().use(input::copyTo)
-                        } ?: error("Unable to read the selected model")
-                        val destination = File(directory, "toadpack-model-${UUID.randomUUID()}.litertlm")
-                        if (!temporary.renameTo(destination)) {
-                            temporary.delete()
-                            error("Unable to store the selected model")
-                        }
-                        destination
+        if (uri != null) scope.launch {
+            status = "Importing model…"
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val directory = File(context.filesDir, "models").apply { mkdirs() }
+                    val temporary = File(directory, "toadpack-model.litertlm.part")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        temporary.outputStream().buffered().use(input::copyTo)
+                    } ?: error("Unable to read the selected model")
+                    val destination = File(directory, "toadpack-model-${UUID.randomUUID()}.litertlm")
+                    if (!temporary.renameTo(destination)) {
+                        temporary.delete()
+                        error("Unable to store the selected model")
                     }
-                    modelPath = imported
-                    modelVersion++
-                    status = "Model imported. Initializing on device…"
-                } catch (error: Exception) {
-                    status = "Model import failed: ${error.message}"
+                    destination
                 }
-            }
+                modelPath = imported.absolutePath
+                modelPrefs.edit().putString("model_path", modelPath).apply()
+                modelVersion++
+                status = "Model imported. Initializing on device…"
+            } catch (error: Exception) { status = "Model import failed: ${error.message}" }
         }
     }
 
     androidx.compose.runtime.LaunchedEffect(modelPath, modelVersion) {
         engine = null
-        val path = modelPath ?: return@LaunchedEffect
+        val path = modelPath.takeIf { it.isNotBlank() }?.let(::File) ?: return@LaunchedEffect
+        if (!path.isFile) {
+            modelPrefs.edit().remove("model_path").apply()
+            modelPath = ""
+            status = "The imported model file is no longer available. Import it again."
+            return@LaunchedEffect
+        }
         try {
             engine = withContext(Dispatchers.IO) {
-                Engine(EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path))
-                    .also { it.initialize() }
+                val candidate = Engine(
+                    EngineConfig(modelPath = path.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path)
+                )
+                try {
+                    candidate.initialize()
+                    candidate
+                } catch (error: Exception) {
+                    candidate.close()
+                    throw error
+                }
             }
-            status = "Model ready. Inference runs locally on this device."
-        } catch (error: Exception) {
-            status = "Model initialization failed: ${error.message}"
-        }
+            status = "Local model ready. Search and retrieval remain on this device."
+        } catch (error: Exception) { status = "Model initialization failed: ${error.message}" }
     }
     DisposableEffect(engine) {
         val activeEngine = engine
         onDispose { activeEngine?.close() }
     }
-    val bundledAnswer = groundedAnswer(guides, question)
 
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Offline answer")
-        Text("Use only for non-emergency topics. Do not use generated text for first aid, medical decisions, or urgent safety actions.")
-        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-            Text(if (modelPath == null) "Import local .litertlm model" else "Replace local model")
-        }
-        Text("Gemma 3 1B IT LiteRT-LM builds are a supported model option; models are downloaded separately and retain their own licence terms.")
-        OutlinedTextField(
-            value = sourceTitle,
-            onValueChange = { sourceTitle = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Source title / citation") }
-        )
-        OutlinedTextField(
-            value = sourceText,
-            onValueChange = { sourceText = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Paste offline source text") },
-            minLines = 4
-        )
-        OutlinedTextField(
-            value = question,
-            onValueChange = { question = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Ask a question about that source") }
-        )
-        Button(
-            enabled = !busy && engine != null && question.isNotBlank() && sourceTitle.isNotBlank() && sourceText.isNotBlank(),
-            onClick = {
-                val evidence = retrieveEvidence(sourceText, question)
-                if (evidence == null) {
-                    answer = "No source found. The model was not called."
-                    return@Button
-                }
-                if (isRestrictedModelTopic(question, sourceTitle, sourceText)) {
-                    answer = "Generated answers are disabled for emergency and medical topics. Use a curated guide or contact emergency services."
-                    return@Button
-                }
-                val activeEngine = engine ?: return@Button
-                busy = true
-                answer = ""
-                scope.launch {
-                    try {
-                        answer = withContext(Dispatchers.IO) {
-                            activeEngine.createConversation().use { conversation ->
-                                conversation.sendMessage(
-                                    "Answer the question using only the evidence below. If the evidence does not directly contain the answer, respond exactly: No source found. Do not use outside knowledge. Do not provide emergency, medical, first aid, or other safety instructions.\n\nEvidence:\n$evidence\n\nQuestion: $question"
-                                ).toString()
+    Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenHeader("Offline answers", "Search your downloaded knowledge first. Optional local generation stays on this device.")
+        Text("Searches bundled guides and downloaded ZIM packs automatically. No source pasting required. Works offline; packs must already be downloaded.")
+        OutlinedTextField(question, { question = it }, androidx.compose.ui.Modifier.fillMaxWidth(),
+            label = { Text("Ask a question") }, minLines = 2)
+        Button(enabled = !busy && question.isNotBlank(), onClick = {
+            busy = true
+            answer = ""
+            evidence = emptyList()
+            status = "Searching offline guides and packs…"
+            scope.launch {
+                try {
+                    val found = withContext(Dispatchers.IO) { searchOfflineKnowledge(context, guides, question) }
+                    evidence = found
+                    if (found.isEmpty()) {
+                        status = "No matching source found in the guides or downloaded packs. No answer generated."
+                    } else if (isRestrictedModelTopic(question, found.joinToString(" ") { it.title }, found.joinToString(" ") { it.excerpt })) {
+                        status = "Relevant source passages found. For medical and emergency topics, use the cited source directly; generated advice is disabled."
+                    } else {
+                        val activeEngine = engine
+                        if (activeEngine == null) {
+                            status = "Found ${found.size} source passage(s). Import a compatible local model to generate a concise answer; source excerpts are shown below."
+                        } else {
+                            val promptEvidence = found.joinToString("\n\n") { "[${it.title} — ${it.source}]\n${it.excerpt}" }
+                            answer = withContext(Dispatchers.IO) {
+                                activeEngine.createConversation().use { conversation ->
+                                    conversation.sendMessage(
+                                        "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\n\nEvidence:\n$promptEvidence\n\nQuestion: $question"
+                                    ).toString()
+                                }
                             }
+                            status = "Answer generated on this device from ${found.size} retrieved passage(s)."
                         }
-                        status = "Answer generated on-device. Source: $sourceTitle"
-                    } catch (error: Exception) {
-                        status = "Local inference failed: ${error.message}"
-                    } finally {
-                        busy = false
+                    }
+                } catch (error: Exception) {
+                    status = "Offline search failed: ${error.message}"
+                } finally { busy = false }
+            }
+        }) { Text(if (busy) "Searching…" else "Search offline sources") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+            Text(if (modelPath.isBlank()) "Add optional local answer model" else "Replace local answer model")
+        }
+        Text("A compatible .litertlm model is optional and downloaded separately. Source search and excerpts work without it.")
+        StatusBanner(
+            status,
+            isError = status.contains("failed", true) || status.contains("could not", true) ||
+                status.contains("missing", true)
+        )
+        if (answer.isNotBlank()) {
+            Text("Answer", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            Text(answer)
+        }
+        if (evidence.isNotEmpty()) {
+            Text("Sources found", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            evidence.forEachIndexed { index, item ->
+                Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
+                    Column(androidx.compose.ui.Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${index + 1}. ${item.title}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        Text("Source: ${item.source}", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                        Text(item.excerpt)
                     }
                 }
             }
-        ) { Text(if (busy) "Generating…" else "Ask offline model") }
-        Text(status)
-        if (answer.isNotBlank()) {
-            Text(answer)
-            if (!answer.startsWith("No source found")) Text("Source: $sourceTitle")
-        }
-        if (question.isNotBlank() && bundledAnswer.guide != null) {
-            Text("Curated emergency guide: ${bundledAnswer.guide.title}")
-            Text(bundledAnswer.excerpt)
-            Text("Source: ${bundledAnswer.guide.source}")
         }
     }
 }
 
-private fun localIpv4(): String? {
-    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-    return interfaces.asSequence()
+private fun localIpv4(): String? = runCatching {
+    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+    interfaces.asSequence()
         .filter {
             it.isUp && !it.isLoopback &&
                 (it.name.startsWith("wlan", ignoreCase = true) || it.name.startsWith("ap") || it.name.startsWith("swlan") || it.name.contains("wifi", ignoreCase = true))
@@ -233,23 +340,35 @@ private fun localIpv4(): String? {
         .filterIsInstance<Inet4Address>()
         .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
         ?.hostAddress
-}
+}.getOrNull()
 
 @Composable
 fun SharingScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val running = remember { AtomicBoolean(false) }
     val serverSocket = remember { AtomicReference<java.net.ServerSocket?>(null) }
-    val ip = remember { localIpv4() }
+    var ip by remember { mutableStateOf(localIpv4()) }
     var accessToken by rememberSaveable { mutableStateOf("") }
+    var shareAddress by rememberSaveable { mutableStateOf("") }
+    var receiveAddress by rememberSaveable { mutableStateOf("") }
+    var receivedPacks by remember { mutableStateOf<List<String>>(emptyList()) }
     var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
+    var receiveStatus by remember { mutableStateOf("Scan a sender's QR code or enter its private Wi-Fi address.") }
     val currentClient = remember { AtomicReference<Socket?>(null) }
+    val scanner = remember {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+    }
     val localNetworkPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) startLibraryServer(context, ip, running, serverSocket, currentClient, { address, token ->
             accessToken = token
-            status = "Share this address on your Wi-Fi: $address"
+            shareAddress = address
+            status = "Ready to share over the same Wi-Fi network."
         }, { error ->
             status = "Server failed: ${error.message}"
         }) else {
@@ -261,13 +380,14 @@ fun SharingScreen() {
         onDispose { stopLibraryServer(running, serverSocket, currentClient) {} }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Offline sharing")
-        Text("Share downloaded ZIM packs with another device over the local Wi-Fi network.")
-        androidx.compose.material3.Button({
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+        ScreenHeader("Pack sharing", "Transfer downloaded ZIM packs between devices on the same private Wi-Fi network.")
+        Text("The QR code contains a temporary private address. Stop sharing when the transfer is complete to revoke access.", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = {
             if (running.get()) {
                 stopLibraryServer(running, serverSocket, currentClient) { status = it }
                 accessToken = ""
+                shareAddress = ""
             } else if (ip == null) {
                 status = "Connect to a Wi-Fi network before sharing."
             } else if (Build.VERSION.SDK_INT >= 37) {
@@ -275,15 +395,140 @@ fun SharingScreen() {
             } else {
                 startLibraryServer(context, ip, running, serverSocket, currentClient, { address, token ->
                     accessToken = token
-                    status = "Share this address on your Wi-Fi: $address"
-                }, { error ->
-                    status = "Server failed: ${error.message}"
-                })
+                    shareAddress = address
+                    status = "Ready to share over the same Wi-Fi network."
+                }, { error -> status = "Server failed: ${error.message}" })
             }
         }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
-        Text(status)
-        if (accessToken.isNotEmpty()) Text("The private address contains a temporary access token. Stop sharing to revoke it.")
+        StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("not on", true))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Wi-Fi address: ${ip ?: "not connected"}", modifier = Modifier.weight(1f), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.TextButton(onClick = { ip = localIpv4(); status = if (ip == null) "Connect to Wi-Fi and try again." else "Network address refreshed." }) { Text("Refresh") }
+        }
+        if (shareAddress.isNotBlank()) {
+            val qr = remember(shareAddress) {
+                val matrix = QRCodeWriter().encode(shareAddress, BarcodeFormat.QR_CODE, 512, 512)
+                Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    for (x in 0 until 512) for (y in 0 until 512) {
+                        bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }
+            Image(qr.asImageBitmap(), contentDescription = "QR code for receiving toadPACK files",
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(220.dp))
+            Text("Ask the receiving device to scan this QR code while connected to the same Wi-Fi.")
+        }
+
+        HorizontalDivider()
+        Text("Receive packs in toadPACK", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+        Button(onClick = {
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    barcode.rawValue?.let { receiveAddress = it; receiveStatus = "QR scanned. Tap Find packs." }
+                }
+                .addOnFailureListener { receiveStatus = "QR scan failed: ${it.message}" }
+        }) { Text("Scan sender QR code") }
+        OutlinedTextField(receiveAddress, { receiveAddress = it }, Modifier.fillMaxWidth(),
+            label = { Text("Sender address") }, singleLine = true)
+        Button(enabled = receiveAddress.isNotBlank(), onClick = {
+            receiveStatus = "Looking for available packs…"
+            scope.launch {
+                try {
+                    receivedPacks = withContext(Dispatchers.IO) { listRemotePacks(receiveAddress) }
+                    receiveStatus = if (receivedPacks.isEmpty()) "No downloadable ZIM packs were found at that address."
+                        else "Found ${receivedPacks.size} pack(s). Select one to save it in your Library."
+                } catch (error: Exception) {
+                    receiveStatus = "Could not connect: ${error.message}"
+                }
+            }
+        }) { Text("Find packs") }
+        StatusBanner(receiveStatus, isError = receiveStatus.contains("failed", true) || receiveStatus.contains("could not", true))
+        if (receivedPacks.isEmpty() && receiveStatus.startsWith("No downloadable")) {
+            EmptyStateCard("No packs found", "Check that the sender is sharing and both devices are on the same Wi-Fi network.")
+        }
+        receivedPacks.forEach { fileName ->
+            OutlinedButton(onClick = {
+                scope.launch {
+                    receiveStatus = "Receiving $fileName…"
+                    try {
+                        withContext(Dispatchers.IO) { receiveRemotePack(receiveAddress, fileName, context) }
+                        receiveStatus = "Received $fileName. It is now available in Library."
+                    } catch (error: Exception) {
+                        receiveStatus = "Receive failed: ${error.message}"
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Receive $fileName") }
+        }
     }
+}
+
+private fun validatedShareRoot(address: String): String {
+    val uri = Uri.parse(address.trim())
+    require(uri.scheme == "http" && uri.host != null && uri.port in 1..65535 &&
+        uri.userInfo == null && uri.query == null && uri.fragment == null
+    ) { "Use the sender's private http:// Wi-Fi address." }
+    val octets = uri.host!!.split(".").mapNotNull { it.toIntOrNull() }
+    require(octets.size == 4 && uri.host!!.split(".").size == 4 && octets.all { it in 0..255 }) {
+        "The sender address must be a numeric private IPv4 address."
+    }
+    val privateAddress = octets[0] == 10 ||
+        (octets[0] == 192 && octets[1] == 168) ||
+        (octets[0] == 172 && octets[1] in 16..31)
+    require(privateAddress) { "The sender address must be on a private local network." }
+    require(uri.path.orEmpty().matches(Regex("/share/[A-Za-z0-9-]+/"))) { "The share link is invalid or missing its temporary token." }
+    return address.trim().trimEnd('/') + "/"
+}
+
+private fun listRemotePacks(address: String): List<String> {
+    val root = validatedShareRoot(address)
+    val connection = java.net.URL(root).openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 8000
+    connection.readTimeout = 12000
+    try {
+        require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
+        val html = connection.inputStream.bufferedReader().use { it.readText() }
+        return Regex("href=\"([^\"]+\\.zim)\"", RegexOption.IGNORE_CASE).findAll(html)
+            .mapNotNull { match -> runCatching { java.net.URLDecoder.decode(match.groupValues[1], Charsets.UTF_8.name()) }.getOrNull() }
+            .filter { it.endsWith(".zim", ignoreCase = true) && !it.contains('/') && !it.contains('\\') }
+            .distinct().toList()
+    } finally { connection.disconnect() }
+}
+
+private fun receiveRemotePack(address: String, fileName: String, context: Context) {
+    require(fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.zim", RegexOption.IGNORE_CASE))) {
+        "Invalid pack filename."
+    }
+    val root = validatedShareRoot(address)
+    val encoded = java.net.URLEncoder.encode(fileName, Charsets.UTF_8.name()).replace("+", "%20")
+    val connection = java.net.URL(root + encoded).openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 10000
+    connection.readTimeout = 30000
+    val directory = context.getExternalFilesDir(null) ?: error("App storage is unavailable.")
+    val temporary = File(directory, "$fileName.part")
+    val destination = File(directory, fileName)
+    try {
+        require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
+        val expectedBytes = connection.getHeaderFieldLong("Content-Length", -1L)
+        connection.inputStream.use { input -> temporary.outputStream().buffered().use { output -> input.copyTo(output) } }
+        val receivedBytes = temporary.length()
+        require(receivedBytes > 0L) { "The received pack is empty." }
+        require(expectedBytes < 0L || receivedBytes == expectedBytes) {
+            "The transfer was incomplete. Retry while both devices remain on Wi-Fi."
+        }
+
+        val backup = File(directory, "$fileName.previous")
+        backup.delete()
+        val hadPreviousFile = destination.exists()
+        if (hadPreviousFile) check(destination.renameTo(backup)) { "Could not protect the existing pack before replacement." }
+        if (!temporary.renameTo(destination)) {
+            if (hadPreviousFile) backup.renameTo(destination)
+            error("Could not move the received pack into Library.")
+        }
+        backup.delete()
+    } catch (error: Exception) {
+        temporary.delete()
+        throw error
+    } finally { connection.disconnect() }
 }
 
 private fun startLibraryServer(
@@ -302,7 +547,9 @@ private fun startLibraryServer(
             val server = ServerSocket(8099, 16, java.net.InetAddress.getByName(ip))
             server.soTimeout = 1000
             serverSocket.set(server)
-            onStarted("http://$ip:8099/share/$token/", token)
+            Handler(Looper.getMainLooper()).post {
+                if (running.get()) onStarted("http://$ip:8099/share/$token/", token)
+            }
             while (running.get()) {
                 try {
                     val client = server.accept()
@@ -318,7 +565,7 @@ private fun startLibraryServer(
             if (running.get()) {
                 running.set(false)
                 serverSocket.getAndSet(null)?.close()
-                onError(error)
+                Handler(Looper.getMainLooper()).post { onError(error) }
             }
         }
     }

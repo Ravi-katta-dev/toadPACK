@@ -2,15 +2,20 @@ package com.dukeoftoad.toadpack
 
 import android.Manifest
 import android.os.Build
+import android.content.Context
+import org.json.JSONArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.nearby.Nearby
@@ -55,18 +61,33 @@ private fun nearbyPermissions(): Array<String> = buildList {
 fun NearbyChatScreen() {
     val context = LocalContext.current
     val client = remember { Nearby.getConnectionsClient(context) }
-    val messages = remember { mutableStateListOf<String>() }
-    var connectedEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingEndpoint by rememberSaveable { mutableStateOf<String?>(null) }
-    var verificationDigits by rememberSaveable { mutableStateOf("") }
+    val historyPrefs = remember { context.getSharedPreferences("nearby_chat", Context.MODE_PRIVATE) }
+    val messages = remember {
+        mutableStateListOf<String>().apply {
+            val saved = runCatching { JSONArray(historyPrefs.getString("history", "[]")) }.getOrNull()
+            if (saved != null) for (i in 0 until saved.length()) add(saved.optString(i))
+        }
+    }
+    fun appendMessage(message: String) {
+        if (messages.size >= 500) messages.removeAt(0)
+        messages += message.take(4_000)
+        val saved = JSONArray()
+        messages.forEach { saved.put(it) }
+        historyPrefs.edit().putString("history", saved.toString()).apply()
+    }
+    var connectedEndpoint by remember { mutableStateOf<String?>(null) }
+    var pendingEndpoint by remember { mutableStateOf<String?>(null) }
+    var verificationDigits by remember { mutableStateOf("") }
+    var requestingEndpoint by remember { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableStateOf("Start discovery to find a nearby toadPACK device.") }
     var outgoing by rememberSaveable { mutableStateOf("") }
+    var discovering by remember { mutableStateOf(false) }
 
     val payloadCallback = remember {
         object : PayloadCallback() {
             override fun onPayloadReceived(endpointId: String, payload: Payload) {
                 val text = payload.asBytes()?.toString(Charsets.UTF_8) ?: return
-                messages += "Peer: $text"
+                appendMessage("Peer: $text")
             }
 
             override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
@@ -76,6 +97,7 @@ fun NearbyChatScreen() {
         object : ConnectionLifecycleCallback() {
             override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
                 pendingEndpoint = endpointId
+                requestingEndpoint = null
                 verificationDigits = info.authenticationDigits
                 status = "Verify the same code on both devices before accepting."
             }
@@ -89,11 +111,13 @@ fun NearbyChatScreen() {
                 } else {
                     status = "Connection failed: ${resolution.status.statusCode}"
                     pendingEndpoint = null
+                    requestingEndpoint = null
                 }
             }
 
             override fun onDisconnected(endpointId: String) {
                 if (connectedEndpoint == endpointId) connectedEndpoint = null
+                if (pendingEndpoint == endpointId) pendingEndpoint = null
                 status = "Peer disconnected."
             }
         }
@@ -101,22 +125,25 @@ fun NearbyChatScreen() {
     val discoveryCallback = remember(client, lifecycleCallback) {
         object : EndpointDiscoveryCallback() {
             override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-                if (connectedEndpoint == null && pendingEndpoint == null) {
-                    status = "Found ${info.endpointName}; requesting a verified connection."
+                if (connectedEndpoint == null && pendingEndpoint == null && requestingEndpoint == null) {
+                    requestingEndpoint = endpointId
+                    status = "Found ${info.endpointName}; check the verification code before accepting."
                     client.requestConnection("toadPACK", endpointId, lifecycleCallback)
-                        .addOnFailureListener { status = "Could not request connection: ${it.message}" }
+                        .addOnFailureListener { requestingEndpoint = null; status = "Could not request connection: ${it.message}" }
                 }
             }
 
-            override fun onEndpointLost(endpointId: String) = Unit
+            override fun onEndpointLost(endpointId: String) { if (requestingEndpoint == endpointId) requestingEndpoint = null }
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        if (grants.values.all { it }) startNearby(client, lifecycleCallback, discoveryCallback) {
-            status = it
+        if (grants.isNotEmpty() && grants.values.all { it }) {
+            discovering = true
+            startNearby(client, lifecycleCallback, discoveryCallback) { status = it }
         } else {
+            discovering = false
             status = "Nearby permissions were denied. Discovery is stopped."
         }
     }
@@ -129,12 +156,22 @@ fun NearbyChatScreen() {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Nearby chat")
-        Text("Check the matching verification code on both phones before accepting. Text messages stay peer-to-peer.")
+    Column(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenHeader("Nearby chat", "Connect directly to another device. Confirm the same verification code on both phones before accepting.")
         Button(onClick = {
-            permissionLauncher.launch(nearbyPermissions())
-        }) { Text("Start nearby discovery") }
+            if (discovering) {
+                client.stopAdvertising()
+                client.stopDiscovery()
+                client.stopAllEndpoints()
+                discovering = false
+                connectedEndpoint = null
+                pendingEndpoint = null
+                verificationDigits = ""
+                status = "Discovery stopped."
+            } else {
+                permissionLauncher.launch(nearbyPermissions())
+            }
+        }) { Text(if (discovering) "Stop discovery" else "Start nearby discovery") }
         pendingEndpoint?.let { endpoint ->
             Text("Verification code: $verificationDigits")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,14 +186,28 @@ fun NearbyChatScreen() {
                 }) { Text("Reject") }
             }
         }
-        Text(status)
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(messages) { Text(it) }
+        StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("could not", true) || status.contains("disconnected", true))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Saved messages: ${messages.size}")
+            Button(onClick = {
+                messages.clear()
+                historyPrefs.edit().remove("history").apply()
+            }, enabled = messages.isNotEmpty()) { Text("Clear history") }
+        }
+        if (messages.isEmpty()) {
+            EmptyStateCard("No messages yet", "Connect to a nearby device and send a message. Your conversation history stays on this phone.")
+        }
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(messages) { message ->
+                Card(Modifier.fillMaxWidth()) {
+                    Text(message, Modifier.fillMaxWidth().padding(12.dp), style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = outgoing,
-                onValueChange = { outgoing = it },
+                onValueChange = { outgoing = it.take(4_000) },
                 modifier = Modifier.weight(1f),
                 label = { Text("Message") }
             )
@@ -165,7 +216,7 @@ fun NearbyChatScreen() {
                 val endpoint = connectedEndpoint ?: return@Button
                 client.sendPayload(endpoint, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
                     .addOnSuccessListener {
-                        messages += "You: $text"
+                        appendMessage("You: $text")
                         outgoing = ""
                     }
                     .addOnFailureListener { status = "Message failed: ${it.message}" }

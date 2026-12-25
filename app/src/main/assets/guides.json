@@ -7,40 +7,52 @@
       "Let it cool and store it in a clean, covered container.",
       "Boiling does not remove chemicals or fuel. Do not drink water contaminated with them."
     ],
-    "source": "US CDC emergency water guidance"
+    "source": "US CDC emergency water guidance",
+    "sourceUrl": "https://www.cdc.gov/natural-disasters/psa-toolkit/boil-water-advisory.html",
+    "sourceDate": "Reviewed 2026-08-26 (CDC boil-water PSA)"
   },
   {
     "title": "Severe bleeding",
     "steps": [
-      "Call emergency services if it is safe to do so.",
-      "Remove or cut away clothing from the wound, then firmly press a clean cloth or gauze on it.",
-      "Keep firm continuous pressure. Do not repeatedly lift the cloth to check the wound.",
-      "If blood soaks through, add another dressing on top and keep pressure applied.",
-      "For a life-threatening limb bleed that is not controlled by pressure, apply a commercial tourniquet above the wound and note the application time if possible.",
-      "Do not loosen or remove a tourniquet once it is applied."
+      "Check that the scene is safe. Call emergency services for life-threatening bleeding.",
+      "Apply firm, direct pressure to the wound immediately with gauze or a clean cloth.",
+      "For life-threatening bleeding from an arm or leg, apply a manufactured tourniquet as soon as possible if available; follow its instructions. If no tourniquet is available, keep firm direct pressure while help is coming.",
+      "For deep wounds in areas where a tourniquet cannot be used, pack the wound only if trained, then maintain firm pressure.",
+      "Do not remove the dressing that is directly on the wound. If blood soaks through, add one more dressing on top and continue pressure.",
+      "Keep the person warm, monitor breathing and responsiveness, and stay with them until emergency services arrive.",
+      "Do not loosen or remove a tourniquet once applied; medical professionals should do that."
     ],
-    "source": "American Red Cross severe bleeding guidance"
+    "source": "American Red Cross severe bleeding guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Adult unresponsive and not breathing normally",
     "steps": [
-      "Call emergency services and ask someone to bring an AED if one is available.",
-      "Check for responsiveness. If the person is unresponsive, begin CPR.",
-      "Give 30 chest compressions at a depth of about 2 inches (5 cm), then 2 rescue breaths if trained and willing.",
-      "For hands-only CPR, continue firm and fast compressions at 100 to 120 per minute until help or an AED arrives.",
-      "Follow an AED's spoken prompts and continue CPR if the AED directs you to."
+      "Shout for help. Call emergency services and ask someone to bring an AED if one is available.",
+      "If an adult is unresponsive and is not breathing normally or is only gasping, start CPR with chest compressions.",
+      "Push hard and fast in the center of the chest: 100 to 120 compressions per minute, about 2 inches (5 cm) deep for an average adult, allowing full chest recoil.",
+      "If trained and willing, use cycles of 30 compressions and 2 breaths. If not trained or not willing to give breaths, provide continuous hands-only chest compressions.",
+      "Use an AED as soon as it is available and follow its spoken prompts. Continue CPR until the person shows signs of life or emergency responders take over."
     ],
-    "source": "American Heart Association basic life support guidance"
+    "source": "American Heart Association basic life support guidance",
+    "sourceUrl": "https://cpr.heart.org/en/resuscitation-science/cpr-and-ecc-guidelines/adult-basic-life-support/",
+    "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
     "title": "Choking in an adult",
     "steps": [
-      "Ask: Are you choking? If the person cannot speak or cough effectively, act.",
-      "Stand behind the person and give abdominal thrusts until the object comes out or the person becomes unresponsive.",
-      "If the person becomes unresponsive, lower them safely and call emergency services or direct someone to do so, then begin CPR.",
-      "Use back blows and chest thrusts instead for a person who is pregnant or too large for abdominal thrusts."
+      "Check whether the person has severe choking: they cannot speak, have a weak or absent cough, change color, altered mental status, or cannot breathe. If they can cough effectively, encourage coughing and keep watching for worsening obstruction.",
+      "Call emergency services (or direct someone to call) as soon as severe choking is recognized.",
+      "If the responsive adult has severe choking, lean them forward and give 5 firm back blows between the shoulder blades.",
+      "If the object has not come out, give 5 abdominal thrusts. Repeat cycles of 5 back blows followed by 5 abdominal thrusts until the object is expelled or the person becomes unresponsive.",
+      "For a person in late-stage pregnancy, or when you cannot encircle their abdomen, use 5 chest thrusts instead of abdominal thrusts; continue alternating with 5 back blows.",
+      "If the person becomes unresponsive, carefully lower them to the ground, activate emergency services if not already done, and start CPR beginning with chest compressions. Before giving breaths, look in the mouth and remove an object only if you can see it. Never do a blind finger sweep.",
+      "If the object comes out, continue monitoring the person until advanced medical help arrives."
     ],
-    "source": "American Red Cross choking guidance"
+    "source": "American Heart Association 2025 CPR/ECC Guidelines — Adult Foreign-Body Airway Obstruction",
+    "sourceUrl": "https://cpr.heart.org/-/media/CPR-Files/CPR-Guidelines-Files/2025-Algorithms/Algorithm-BLS-Adult-FBAO-250630.pdf",
+    "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
     "title": "Burn first aid",
@@ -51,18 +63,51 @@
       "Cover with a clean, non-fluffy dressing or cling film.",
       "Do not apply ice, butter, creams, or adhesive dressings. Seek urgent care for deep, large, facial, hand, foot, joint, or airway burns."
     ],
-    "source": "NHS burn and scald first aid guidance"
+    "source": "NHS burn and scald first aid guidance",
+    "sourceUrl": "https://www.nhs.uk/conditions/Burns-and-scalds/",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
     "title": "Suspected hypothermia",
     "steps": [
-      "Call emergency services for severe shivering, confusion, clumsiness, slowed breathing, or loss of consciousness.",
-      "Move the person to shelter and remove wet clothing.",
-      "Wrap in dry blankets, coats, or an emergency blanket, covering the head while leaving the face visible.",
-      "Provide warm, sweet drinks only if the person is fully alert and can swallow.",
-      "Do not rub the skin or use direct heating such as a hot bath or heater.",
-      "Handle the person gently and begin CPR if they are not breathing normally."
+      "Call emergency services for confusion, loss of coordination, unusual drowsiness, slowed breathing, or loss of consciousness. Hypothermia is an emergency.",
+      "Gently move the person to a warm, sheltered place. Handle them gently and monitor breathing.",
+      "Remove wet clothing, dry the person, and put on dry layers.",
+      "Wrap the person in dry blankets or clothing, including the head and neck. Warm the center of the body first; use a wrapped warm pack or suitable heat source carefully to avoid burns.",
+      "Offer small sips of a warm non-alcoholic, non-caffeinated drink only if the person is fully alert and can swallow safely.",
+      "Do not give drinks to an unconscious person. Do not rub or massage cold or frostbitten areas, or rapidly warm the person in a hot bath.",
+      "Be ready to begin CPR if the person is unresponsive and not breathing normally."
     ],
-    "source": "WHO and American Red Cross cold exposure guidance"
+    "source": "American Red Cross hypothermia guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/hypothermia",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
+  },
+  {
+    "title": "Small outdoor fire safety",
+    "steps": [
+      "Raise the alarm and call the local emergency number as soon as it is safe. Warn others nearby.",
+      "If a fire is spreading, producing heavy smoke, or blocking your exit, leave immediately. Do not try to fight it.",
+      "Stay low under smoke, use the nearest safe exit, and close doors behind you if possible.",
+      "Never use lifts. Once outside, move well away from the building and do not re-enter.",
+      "Use a fire extinguisher only for a small, contained fire, if you are trained, have a clear escape route, and can do so without risk.",
+      "For clothing on fire: stop, drop, and roll; then cool burns with cool running water and seek medical help."
+    ],
+    "source": "National Fire Protection Association (NFPA) home fire safety guidance",
+    "sourceUrl": "https://www.nfpa.org/education-and-research/home-fire-safety/home-fire-extinguishers",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
+  },
+  {
+    "title": "Emergency shelter and staying warm",
+    "steps": [
+      "Choose a sturdy, dry shelter away from floodwater, unstable trees, power lines, damaged structures, and other immediate hazards.",
+      "Follow evacuation orders and official shelter instructions. Do not shelter in a vehicle or building surrounded by rising water.",
+      "Keep yourself and others dry. Insulate from cold ground with dry blankets, clothing, or other available material.",
+      "Ventilate any shelter using a stove, heater, lantern, or generator only as its manufacturer requires; never run fuel-burning equipment or a generator inside a tent, vehicle, or enclosed space.",
+      "Keep exits clear, conserve phone battery, and share your location and condition with emergency services or trusted responders when possible.",
+      "Use safe, treated drinking water and keep food protected from contamination."
+    ],
+    "source": "Ready.gov shelter guidance and CDC carbon monoxide safety guidance",
+    "sourceUrl": "https://www.cdc.gov/niosh/carbon-monoxide/about/",
+    "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   }
 ]

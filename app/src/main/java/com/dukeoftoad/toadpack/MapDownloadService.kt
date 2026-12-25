@@ -1,0 +1,141 @@
+package com.dukeoftoad.toadpack
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionStatus
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class MapDownloadService : Service() {
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL, "Offline map downloads", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val openApp = PendingIntent.getActivity(
+            this,
+            7302,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(this, CHANNEL)
+            .setContentIntent(openApp)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("toadPACK offline maps")
+            .setContentText("Saving map tiles for offline use")
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, foregroundServiceType: Int) {
+        // Android 15+ enforces a cumulative time limit for dataSync foreground services.
+        // MapLibre owns the tile work; stop this notification service promptly when timed out.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        val openApp = PendingIntent.getActivity(
+            this,
+            TIMEOUT_NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        getSystemService(NotificationManager::class.java).notify(
+            TIMEOUT_NOTIFICATION_ID,
+            Notification.Builder(this, CHANNEL)
+                .setContentIntent(openApp)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Map download needs attention")
+                .setContentText("Android reached the background time limit. Open toadPACK to check saved areas and resume if needed.")
+                .setAutoCancel(true)
+                .build()
+        )
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL = "toadpack_map_downloads"
+        private const val NOTIFICATION_ID = 7302
+        private const val TIMEOUT_NOTIFICATION_ID = 7303
+        private val stateGeneration = AtomicInteger(0)
+
+        fun start(context: Context) {
+            stateGeneration.incrementAndGet()
+            val app = context.applicationContext
+            val intent = Intent(app, MapDownloadService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent) else app.startService(intent)
+        }
+
+        fun stop(context: Context) {
+            stateGeneration.incrementAndGet()
+            val app = context.applicationContext
+            app.stopService(Intent(app, MapDownloadService::class.java))
+        }
+
+        fun reconcile(context: Context) {
+            val app = context.applicationContext
+            val generation = stateGeneration.incrementAndGet()
+            runCatching {
+                OfflineManager.getInstance(app).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
+                    override fun onList(offlineRegions: Array<OfflineRegion>?) {
+                        val regions = offlineRegions.orEmpty()
+                        if (regions.isEmpty()) {
+                            if (stateGeneration.compareAndSet(generation, generation + 1)) {
+                                app.stopService(Intent(app, MapDownloadService::class.java))
+                            }
+                            return
+                        }
+                        val pending = AtomicInteger(regions.size)
+                        val hasActive = AtomicBoolean(false)
+                        val statusFailed = AtomicBoolean(false)
+                        fun finishedOne() {
+                            if (pending.decrementAndGet() == 0 && stateGeneration.get() == generation) {
+                                if (hasActive.get()) start(app)
+                                else if (!statusFailed.get() && stateGeneration.compareAndSet(generation, generation + 1)) {
+                                    app.stopService(Intent(app, MapDownloadService::class.java))
+                                }
+                            }
+                        }
+                        regions.forEach { region ->
+                            region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+                                override fun onStatus(status: OfflineRegionStatus?) {
+                                    if (status?.downloadState == OfflineRegion.STATE_ACTIVE) hasActive.set(true)
+                                    finishedOne()
+                                }
+                                override fun onError(error: String?) { statusFailed.set(true); finishedOne() }
+                            })
+                        }
+                    }
+
+                    override fun onError(error: String) {
+                        // Keep the foreground service if region state cannot be verified.
+                    }
+                })
+            }
+        }
+    }
+}

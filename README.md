@@ -4,15 +4,25 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 
 ## Included
 
+- Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source links and source-review/access dates; adult choking follows the AHA 2025 algorithm
+- In-app Safety sources catalog with online NFPA, Ready.gov, and CDC references; DownloadManager saves PDF/HTML copies for offline viewing
+- Library download progress indicators and pause/retry controls for safety references
+- Full-text search in ZIM packs that include a full-text index, with title-search fallback
+- Persistent article bookmarks that reopen the saved article in its offline pack
+- Configurable emergency dialer number (defaults to 112; opens the system dialer for confirmation)
+- Android 13+ runtime notification permission request and an emergency-alert notification channel for SOS start/stop events
+- Quick Settings `toadPACK Torch` tile for toggling the device flashlight without opening the app
+
 - Searchable, source-attributed offline emergency guides
 - Permanent emergency dialer shortcut
 - SOS flashlight signal
-- Compass and locally saved medical information card
+- Compass with optional true-north correction from the last known location, plus a glanceable locally saved medical card and a quick SOS torch control
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
-- Local PMTiles raster region import and rendering with GPS positioning
-- Optional LiteRT-LM answers grounded in user-selected offline source excerpts, with citations and no-source refusal
-- Wi-Fi HTTP sharing of downloaded ZIM packs
-- Nearby Connections text chat with displayed verification codes and explicit acceptance
+- Named MapLibre offline areas with tile-count and approximate storage estimates, duplicate-name checks, resume/retry controls, and a foreground download notification so tile downloads can continue while the app is backgrounded
+- Online place search through OpenStreetMap Nominatim, plus GPS positioning and imported PMTiles raster region rendering
+- Automatic offline question search across bundled guides and downloaded ZIM packs, with source excerpts and citations; optional LiteRT-LM generation grounded only in retrieved passages, and a no-source refusal
+- QR-code Wi-Fi sharing of downloaded ZIM packs, plus in-app QR scanning, pack discovery, and receiving directly into the Library
+- Nearby Connections text chat with displayed verification codes, explicit acceptance, and locally saved chat history (up to 500 messages)
 
 ## Build
 
@@ -22,13 +32,21 @@ gradle :app:assembleDebug
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions installs Android API 37.1 preview and builds the app on pushes to `main` and manual runs.
+GitHub Actions is split into three workflows:
+
+- **Android CI** (`.github/workflows/android-ci.yml`) runs on relevant pull requests and pushes to `main`. It validates the bundled guide JSON, runs Android lint and unit tests, and compiles both debug and release variants. It does not receive release signing secrets.
+- **Signed APK release** (`.github/workflows/release-apk.yml`) runs for `v*` tags or manually. It builds the non-debuggable `assembleRelease` variant, requires all signing secrets, verifies the key alias and resulting APK signature, uploads the APK as a workflow artifact, and publishes a GitHub Release when started by a matching version tag. A tag must match the app's `versionName` (currently `v0.9.0`).
+- **CodeQL** (`.github/workflows/codeql.yml`) analyzes Kotlin/Java on pull requests, pushes to `main`, manual runs, and a weekly schedule.
+
+For signed APK releases, add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Identify the alias with `keytool -list -keystore release.jks`; encode the keystore with `base64 -w 0 release.jks` (or `base64 release.jks | tr -d '\\n'` on macOS). Paste the encoded value directly into the `KEYSTORE_BASE64` secret, never into chat or source control. The release workflow intentionally fails when a secret is missing instead of silently producing an unusable update APK.
+
+The app version is `0.9.0`. Release `versionCode` uses a new high-water base above the former unified workflow's run-number range, then increases with each signed-release workflow run.
 
 ## Offline behavior
 
 ZIM packs are downloaded on demand and stored outside the APK. Android `DownloadManager` owns retries and interrupted-download recovery. The reader serves ZIM resources locally through a `WebView` and is designed not to make public article requests.
 
-Import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Wi-Fi sharing is opt-in, bound to a local address, and uses a temporary token URL.
+Search for a place while online, adjust the map bounds, name the area, and download its tiles for offline use. The displayed storage figure is an estimate (actual tile sizes vary). A foreground notification indicates an active map download; Android may still stop long-running work under system restrictions. Place search requires internet access and uses OpenStreetMap Nominatim. You can also import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the imported map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Chat history is stored locally on the device and can be cleared in the chat screen. QR pack sharing is opt-in, bound to a private local Wi-Fi address, and uses a temporary token URL; receiving devices scan the QR code and download selected ZIM packs directly into the app's Library. Both devices must be on the same Wi-Fi network. QR scanning uses Google Play services.
 
 LiteRT-LM models are not bundled. The model picker accepts a `.litertlm` file; a Gemma 3 1B IT LiteRT-LM build is a compatible starting point. Gemma models are governed by the Gemma Terms of Use and must be downloaded separately. Generated answers are disabled for emergency/medical questions and are only attempted when local source text has a matching excerpt.
 
