@@ -16,14 +16,24 @@ concurrency:
 jobs:
   build:
     name: Build and verify signed APK
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Check out source
+      - name: Check out source and tags
         uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Validate manual release ref
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Manual APK publishing must be run from the main branch. Select main in the Run workflow branch selector."
+            exit 1
+          fi
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -45,7 +55,7 @@ jobs:
         with:
           gradle-version: 9.9.3
 
-      - name: Check release version
+      - name: Check release version and tag target
         shell: bash
         run: |
           set -euo pipefail
@@ -54,11 +64,23 @@ jobs:
             echo "::error::Could not read versionName from app/build.gradle.kts"
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$VERSION_NAME" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match app version v$VERSION_NAME"
+
+          RELEASE_TAG="v$VERSION_NAME"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "$RELEASE_TAG" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match app version $RELEASE_TAG"
             exit 1
           fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] && git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            EXISTING_TAG_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+            if [[ "$EXISTING_TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $RELEASE_TAG already points to $EXISTING_TAG_COMMIT, not this main commit $GITHUB_SHA. Do not overwrite a published version tag; bump versionName for a new release."
+              exit 1
+            fi
+          fi
+
           echo "APP_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
 
       - name: Require and restore the existing signing key
         env:
@@ -111,6 +133,7 @@ jobs:
           {
             echo "### Signed APK"
             echo "- Version: `$APP_VERSION_NAME`"
+            echo "- Release tag: `$RELEASE_TAG`"
             echo "- Workflow run: `$GITHUB_RUN_NUMBER`"
             echo "- APK signature verification: passed"
             echo "- Signing secrets were required; no debug-key fallback was allowed."
@@ -124,12 +147,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
-          name: toadPACK ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: toadPACK ${{ env.RELEASE_TAG }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: ${{ env.RELEASE_APK }}
