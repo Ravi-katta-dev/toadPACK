@@ -154,14 +154,17 @@ private val tiles = listOf(
 private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
+    val emergencyPrefs = remember { context.getSharedPreferences("emergency", Context.MODE_PRIVATE) }
+    var emergencyNumber by rememberSaveable { mutableStateOf(emergencyPrefs.getString("number", "112").orEmpty()) }
     var sos by remember { mutableStateOf(false) }
     Sos(sos) { sos = false }
     val shown = filterGuides(guides, query)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black) }
         item {
-            Tile("Help now", "Call 112", Modifier.fillMaxWidth(), Color(0xFFD9480F)) {
-                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))
+            Tile("Help now", "Call $emergencyNumber", Modifier.fillMaxWidth(), Color(0xFFD9480F)) {
+                val dialNumber = emergencyNumber.filter { it.isDigit() || it == '+' }
+                if (dialNumber.isNotBlank()) context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialNumber")))
             }
         }
         item {
@@ -176,6 +179,19 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                     Tile(title, hint, Modifier.weight(1f).fillMaxHeight()) { onOpen(key) }
                 }
             }
+        }
+        item {
+            OutlinedTextField(
+                value = emergencyNumber,
+                onValueChange = { value ->
+                    emergencyNumber = value
+                    emergencyPrefs.edit().putString("number", value).apply()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Emergency number") },
+                supportingText = { Text("Change the number used by Help now. The dialer opens for confirmation.") }
+            )
         }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search guides") }) }
         if (shown.isEmpty()) item { Text("No guide matches. Try a shorter word.") }
