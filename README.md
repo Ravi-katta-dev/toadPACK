@@ -21,8 +21,8 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - Named MapLibre offline areas with tile-count and approximate storage estimates, duplicate-name checks, resume/retry controls, and a foreground download notification so tile downloads can continue while the app is backgrounded
 - Online place search through OpenStreetMap Nominatim, plus GPS positioning and imported PMTiles raster region rendering
 - Automatic offline question search across bundled guides and downloaded ZIM packs, with source excerpts and citations; optional LiteRT-LM generation grounded only in retrieved passages, and a no-source refusal
-- Wi-Fi HTTP sharing of downloaded ZIM packs
-- Nearby Connections text chat with displayed verification codes and explicit acceptance
+- QR-code Wi-Fi sharing of downloaded ZIM packs, plus in-app QR scanning, pack discovery, and receiving directly into the Library
+- Nearby Connections text chat with displayed verification codes, explicit acceptance, and locally saved chat history (up to 500 messages)
 
 ## Build
 
@@ -38,7 +38,7 @@ GitHub Actions installs Android API 37.1 preview and builds the app on pushes to
 
 ZIM packs are downloaded on demand and stored outside the APK. Android `DownloadManager` owns retries and interrupted-download recovery. The reader serves ZIM resources locally through a `WebView` and is designed not to make public article requests.
 
-Search for a place while online, adjust the map bounds, name the area, and download its tiles for offline use. The displayed storage figure is an estimate (actual tile sizes vary). A foreground notification indicates an active map download; Android may still stop long-running work under system restrictions. Place search requires internet access and uses OpenStreetMap Nominatim. You can also import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the imported map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Wi-Fi sharing is opt-in, bound to a local address, and uses a temporary token URL.
+Search for a place while online, adjust the map bounds, name the area, and download its tiles for offline use. The displayed storage figure is an estimate (actual tile sizes vary). A foreground notification indicates an active map download; Android may still stop long-running work under system restrictions. Place search requires internet access and uses OpenStreetMap Nominatim. You can also import a raster `.pmtiles` archive from device storage to render it offline. Without a GPS fix, the imported map opens at the center and zoom level stored in the archive. Nearby chat requires Google Play services and Bluetooth/Wi-Fi permissions. Chat history is stored locally on the device and can be cleared in the chat screen. QR pack sharing is opt-in, bound to a private local Wi-Fi address, and uses a temporary token URL; receiving devices scan the QR code and download selected ZIM packs directly into the app's Library. Both devices must be on the same Wi-Fi network. QR scanning uses Google Play services.
 
 LiteRT-LM models are not bundled. The model picker accepts a `.litertlm` file; a Gemma 3 1B IT LiteRT-LM build is a compatible starting point. Gemma models are governed by the Gemma Terms of Use and must be downloaded separately. Generated answers are disabled for emergency/medical questions and are only attempted when local source text has a matching excerpt.
 
