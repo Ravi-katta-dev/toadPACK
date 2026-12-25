@@ -78,7 +78,61 @@ class MapDownloadService : Service() {
         private const val CHANNEL = ToadNotifications.MAPS_CHANNEL
         private const val NOTIFICATION_ID = 7302
         private const val TIMEOUT_NOTIFICATION_ID = 7303
+        private const val COMPLETED_NOTIFICATION_ID = 7304
+        private const val FAILED_NOTIFICATION_ID = 7305
         private val stateGeneration = AtomicInteger(0)
+
+        private fun openAppIntent(context: Context, requestCode: Int): PendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        fun updateProgress(context: Context, areaName: String, completed: Long, required: Long, savedSize: String) {
+            val app = context.applicationContext
+            val knownTotal = required > 0L
+            val percent = if (knownTotal) ((completed * 100L) / required).toInt().coerceIn(0, 100) else 0
+            val detail = if (knownTotal) "$completed of $required resources • $savedSize saved"
+                else "$completed resources • $savedSize saved"
+            val notification = Notification.Builder(app, CHANNEL)
+                .setContentIntent(openAppIntent(app, NOTIFICATION_ID))
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Saving offline map: $areaName")
+                .setContentText(detail)
+                .setProgress(100, percent, !knownTotal)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .build()
+            app.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        }
+
+        fun notifyCompleted(context: Context, areaName: String, savedSize: String) {
+            val app = context.applicationContext
+            if (!ToadNotifications.hasPermission(app)) return
+            val notification = Notification.Builder(app, CHANNEL)
+                .setContentIntent(openAppIntent(app, COMPLETED_NOTIFICATION_ID))
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Offline map ready")
+                .setContentText("$areaName saved for offline use ($savedSize).")
+                .setProgress(100, 100, false)
+                .setAutoCancel(true)
+                .build()
+            app.getSystemService(NotificationManager::class.java).notify(COMPLETED_NOTIFICATION_ID, notification)
+        }
+
+        fun notifyFailed(context: Context, areaName: String, reason: String) {
+            val app = context.applicationContext
+            if (!ToadNotifications.hasPermission(app)) return
+            val notification = Notification.Builder(app, CHANNEL)
+                .setContentIntent(openAppIntent(app, FAILED_NOTIFICATION_ID))
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("Offline map download needs attention")
+                .setContentText("$areaName: $reason")
+                .setAutoCancel(true)
+                .build()
+            app.getSystemService(NotificationManager::class.java).notify(FAILED_NOTIFICATION_ID, notification)
+        }
 
         fun start(context: Context) {
             stateGeneration.incrementAndGet()
