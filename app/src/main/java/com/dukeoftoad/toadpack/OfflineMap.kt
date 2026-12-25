@@ -169,6 +169,7 @@ fun OfflineMapScreen() {
     })
 
     fun start(region: OfflineRegion) {
+        MapDownloadService.start(context)
         region.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) {
                 val done = status.completedResourceCount
@@ -185,10 +186,12 @@ fun OfflineMapScreen() {
             override fun onError(error: OfflineRegionError) {
                 message = "Download error: ${error.message}. Check connection and tap Resume / retry."
                 refresh()
+                MapDownloadService.stop(context)
             }
             override fun mapboxTileCountLimitExceeded(limit: Long) {
                 region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                 message = "This area exceeds the map tile limit ($limit). Zoom in or save a smaller area."
+                MapDownloadService.stop(context)
             }
         })
         region.setDownloadState(OfflineRegion.STATE_ACTIVE)
@@ -236,7 +239,10 @@ fun OfflineMapScreen() {
                 refresh()
                 start(offlineRegion)
             }
-            override fun onError(error: String) { message = "Could not create area: $error" }
+            override fun onError(error: String) {
+                message = "Could not create area: $error"
+                MapDownloadService.stop(context)
+            }
         })
     }
 
