@@ -84,13 +84,13 @@ jobs:
           echo "Existing signing key restored and alias validated."
 
       - name: Build APK using the configured release signing key
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify APK signature and prepare release asset
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_APK="app/build/outputs/apk/debug/app-debug.apk"
+          SOURCE_APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$SOURCE_APK"
 
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
@@ -100,7 +100,7 @@ jobs:
           fi
           "$APKSIGNER" verify --verbose "$SOURCE_APK"
 
-          RELEASE_APK="app/build/outputs/apk/debug/toadPACK-${APP_VERSION_NAME}-${GITHUB_RUN_NUMBER}.apk"
+          RELEASE_APK="app/build/outputs/apk/release/toadPACK-${APP_VERSION_NAME}-${GITHUB_RUN_NUMBER}.apk"
           cp "$SOURCE_APK" "$RELEASE_APK"
           echo "RELEASE_APK=$RELEASE_APK" >> "$GITHUB_ENV"
           {
