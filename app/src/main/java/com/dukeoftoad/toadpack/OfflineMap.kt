@@ -292,7 +292,7 @@ fun OfflineMapScreen() {
                 permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }) { Text("My location") }
         }
-        Text(message)
+        StatusBanner(message, isError = message.startsWith("Could not") || message.startsWith("Download error") || message.startsWith("Place search failed") || message.startsWith("This area exceeds") || message.startsWith("Estimated"))
         Text("Saved areas", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
             regions.forEach { region ->
