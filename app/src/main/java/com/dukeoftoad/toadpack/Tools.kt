@@ -3,7 +3,7 @@ package com.dukeoftoad.toadpack
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.GeomagneticField
+import android.hardware.GeomagneticField
 import android.location.Location
 import android.location.LocationManager
 import android.hardware.Sensor
