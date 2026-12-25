@@ -1,0 +1,407 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index bfa026c..bdc186c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -9,8 +9,8 @@ android {
+         applicationId = "com.dukeoftoad.toadpack"
+         minSdk = 29
+         targetSdk = 37
+-        versionCode = 5
+-        versionName = "0.5.0"
++        versionCode = 6
++        versionName = "0.6.0"
+         ndk { abiFilters += "arm64-v8a" }
+     }
+     buildFeatures { compose = true }
+diff --git a/app/src/main/java/com/dukeoftoad/toadpack/Library.kt b/app/src/main/java/com/dukeoftoad/toadpack/Library.kt
+index 718bf99..77712e5 100644
+--- a/app/src/main/java/com/dukeoftoad/toadpack/Library.kt
++++ b/app/src/main/java/com/dukeoftoad/toadpack/Library.kt
+@@ -76,8 +76,20 @@ private fun downloadStatus(status: Int?): String = when (status) {
+     else -> "Unknown"
+ }
+ 
++// Drops DownloadManager's record too, so the pack can be downloaded again.
++private fun forget(context: Context, file: String) {
++    val manager = context.getSystemService(DownloadManager::class.java)
++    manager.query(DownloadManager.Query()).use { c ->
++        while (c.moveToNext()) {
++            if (c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == file) {
++                manager.remove(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)))
++            }
++        }
++    }
++}
++
+ // File name to DownloadManager status.
+-private fun downloads(context: Context): Map<String, Int> = buildMap {
++internal fun downloads(context: Context): Map<String, Int> = buildMap {
+     context.getSystemService(DownloadManager::class.java).query(DownloadManager.Query()).use { c ->
+         while (c.moveToNext()) {
+             put(
+@@ -118,7 +130,8 @@ fun LibraryScreen() {
+                 Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                     Text("${file.name}\n${file.length() / 1_000_000} MB", modifier = Modifier.weight(1f))
+                     TextButton({
+-                        if (file.delete()) {
++                        forget(context, file.name)
++                        if (!file.exists() || file.delete()) {
+                             message = "Removed ${file.name}"
+                             state = downloads(context)
+                         } else {
+@@ -141,8 +154,9 @@ fun LibraryScreen() {
+                         val file = url.substringAfterLast('/')
+                         val status = downloads(context)[file]
+                         if (status == DownloadManager.STATUS_SUCCESSFUL || files.any { it.name == file }) "Already added: $file"
+-                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING) "Already downloading: $file"
++                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) "Already downloading: $file"
+                         else {
++                            forget(context, file)
+                             download(context, url)
+                             "Downloading $file. See the notification for progress."
+                         }
+diff --git a/app/src/main/java/com/dukeoftoad/toadpack/OfflineFeatures.kt b/app/src/main/java/com/dukeoftoad/toadpack/OfflineFeatures.kt
+index da5ca19..aed7895 100644
+--- a/app/src/main/java/com/dukeoftoad/toadpack/OfflineFeatures.kt
++++ b/app/src/main/java/com/dukeoftoad/toadpack/OfflineFeatures.kt
+@@ -25,7 +25,6 @@ import java.net.Inet4Address
+ import java.net.NetworkInterface
+ import java.net.ServerSocket
+ import java.net.Socket
+-import java.util.concurrent.atomic.AtomicBoolean
+ import kotlin.concurrent.thread
+ 
+ internal data class GroundedAnswer(val guide: Guide?, val excerpt: String)
+@@ -78,40 +77,61 @@ fun OfflineAIScreen() {
+ }
+ 
+ private fun localIpv4(): String? = NetworkInterface.getNetworkInterfaces().asSequence()
++    .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
+     .flatMap { it.inetAddresses.asSequence() }
+     .filterIsInstance<Inet4Address>()
+     .map { it.hostAddress }
+-    .firstOrNull { it != "127.0.0.1" }
++    .firstOrNull()
++
++private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+ 
+ @Composable
+ fun SharingScreen() {
+     val context = LocalContext.current
+-    val running = remember { AtomicBoolean(false) }
+-    val ip = remember { localIpv4() }
+-    var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
++    var server by remember { mutableStateOf<ServerSocket?>(null) }
++    var status by remember { mutableStateOf("Server stopped") }
++
++    fun start() {
++        val ip = localIpv4()
++        if (ip == null) {
++            status = "Join a Wi-Fi network or turn on your hotspot first."
++            return
++        }
++        runCatching { ServerSocket(8099) }.onSuccess { socket ->
++            server = socket
++            status = "Server running at http://$ip:8099"
++            thread(name = "toadpack-http") {
++                while (!socket.isClosed) {
++                    val client = runCatching { socket.accept() }.getOrNull() ?: continue
++                    thread { runCatching { serveOne(context, client) } }
++                }
++            }
++        }.onFailure { status = "Server error: ${it.message}" }
++    }
++
++    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
++        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
++    ) { granted -> if (granted) start() else status = "Local network permission is needed to share." }
++
++    // Closes the socket on Stop and when leaving the screen.
++    androidx.compose.runtime.DisposableEffect(server) {
++        val current = server
++        onDispose { current?.close() }
++    }
+ 
+     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+         Text("Offline sharing")
+-        Text("Share downloaded ZIM packs with another device over the local Wi-Fi network.")
++        Text("Share downloaded ZIM packs while this screen is open. Anyone on the same network can download them.")
+         androidx.compose.material3.Button({
+-            if (running.compareAndSet(false, true)) {
+-                status = "Starting…"
+-                thread(name = "toadpack-http") {
+-                    runCatching {
+-                        val server = ServerSocket(8099)
+-                        while (running.get()) {
+-                            val socket: Socket = server.accept()
+-                            serveOne(context, socket)
+-                        }
+-                        server.close()
+-                    }.onFailure { status = "Server error: ${it.message}" }
+-                }
+-                status = "Server running at http://$ip:8099"
+-            } else {
+-                running.set(false)
++            if (server != null) {
++                server = null
+                 status = "Server stopped"
+-            }
+-        }) { Text(if (running.get()) "Stop sharing" else "Start sharing") }
++            } else if (android.os.Build.VERSION.SDK_INT >= 37 &&
++                context.checkSelfPermission(LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED
++            ) {
++                permission.launch(LOCAL_NETWORK)
++            } else start()
++        }) { Text(if (server != null) "Stop sharing" else "Start sharing") }
+         Text(status)
+     }
+ }
+@@ -123,7 +143,7 @@ private fun serveOne(context: Context, socket: Socket) {
+         val output = connection.getOutputStream()
+         val path = request.substringAfter(" ").substringBefore(" ").removePrefix("/")
+         val files = context.getExternalFilesDir(null)?.listFiles().orEmpty()
+-            .filter { it.name.endsWith(".zim") }
++            .filter { it.name.endsWith(".zim") && (downloads(context)[it.name] ?: 8) == 8 } // 8 = successful
+ 
+         if (path.isEmpty()) {
+             val html = buildString {
+diff --git a/app/src/main/java/com/dukeoftoad/toadpack/OfflineMap.kt b/app/src/main/java/com/dukeoftoad/toadpack/OfflineMap.kt
+index bbc1f76..656809e 100644
+--- a/app/src/main/java/com/dukeoftoad/toadpack/OfflineMap.kt
++++ b/app/src/main/java/com/dukeoftoad/toadpack/OfflineMap.kt
+@@ -2,84 +2,177 @@ package com.dukeoftoad.toadpack
+ 
+ import android.Manifest
+ import android.annotation.SuppressLint
++import android.content.Context
+ import android.content.pm.PackageManager
+-import android.location.Location
+-import android.location.LocationListener
+ import android.location.LocationManager
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.height
+-import androidx.compose.material3.Text
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.DisposableEffect
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.viewinterop.AndroidView
+ import androidx.core.content.ContextCompat
+ import org.maplibre.android.MapLibre
+-import org.maplibre.android.camera.CameraPosition
++import org.maplibre.android.camera.CameraUpdateFactory
+ import org.maplibre.android.geometry.LatLng
++import org.maplibre.android.location.LocationComponentActivationOptions
++import org.maplibre.android.location.modes.CameraMode
++import org.maplibre.android.maps.MapLibreMap
+ import org.maplibre.android.maps.MapView
++import org.maplibre.android.offline.*
++
++private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
++
++private fun hasLocation(context: Context) =
++    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
++        PackageManager.PERMISSION_GRANTED
+ 
+ @SuppressLint("MissingPermission")
++private fun showPosition(context: Context, map: MapLibreMap) {
++    val style = map.style ?: return
++    if (!hasLocation(context)) return
++    map.locationComponent.activateLocationComponent(
++        LocationComponentActivationOptions.builder(context, style).build()
++    )
++    map.locationComponent.isLocationComponentEnabled = true
++    map.locationComponent.cameraMode = CameraMode.TRACKING
++    val manager = context.getSystemService(LocationManager::class.java)
++    manager.getProviders(true).firstNotNullOfOrNull { manager.getLastKnownLocation(it) }?.let {
++        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
++    }
++}
++
+ @Composable
+ fun OfflineMapScreen() {
+     val context = LocalContext.current
+-    val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+-        PackageManager.PERMISSION_GRANTED
+-    var position by remember { mutableStateOf<Location?>(null) }
+-
+-    DisposableEffect(hasLocation) {
+-        val manager = context.getSystemService(LocationManager::class.java)
+-        val listener = LocationListener { position = it }
+-        if (hasLocation) {
+-            manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)?.let { position = it }
+-            runCatching {
+-                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 5f, listener)
++    var map by remember { mutableStateOf<MapLibreMap?>(null) }
++    var regions by remember { mutableStateOf(emptyList<OfflineRegion>()) }
++    var message by remember { mutableStateOf("Zoom in to your area, then save it.") }
++    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
++        map?.let { showPosition(context, it) }
++        if (!hasLocation(context)) message = "Location permission was not granted."
++    }
++    val mapView = remember {
++        MapLibre.getInstance(context)
++        MapView(context).apply {
++            onCreate(null)
++            getMapAsync { m ->
++                m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(22.0, 79.0), 4.0))
++                m.setStyle(STYLE) {
++                    map = m
++                    showPosition(context, m)
++                }
+             }
+         }
+-        onDispose { manager.removeUpdates(listener) }
+     }
++    DisposableEffect(mapView) {
++        mapView.onStart()
++        mapView.onResume()
++        onDispose {
++            mapView.onPause()
++            mapView.onStop()
++            mapView.onDestroy()
++        }
++    }
++    val manager = remember { MapLibre.getInstance(context); OfflineManager.getInstance(context) }
+ 
+-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        Text("Offline map")
+-        Text(if (hasLocation) "GPS is available. Open your downloaded PMTiles region with a compatible regional style." else "GPS permission is not granted.")
+-        AndroidView(
+-            modifier = Modifier.fillMaxWidth().height(420.dp),
+-            factory = { viewContext ->
+-                MapLibre.getInstance(viewContext)
+-                MapView(viewContext).apply {
+-                    onCreate(null)
+-                    getMapAsync { map ->
+-                        map.setStyle("asset://map-style.json")
+-                        position?.let {
+-                            map.cameraPosition = CameraPosition.Builder()
+-                                .target(LatLng(it.latitude, it.longitude))
+-                                .zoom(12.0)
+-                                .build()
+-                        }
+-                    }
+-                }
+-            },
+-            update = { mapView ->
+-                position?.let { location ->
+-                    mapView.getMapAsync { map ->
+-                        map.cameraPosition = CameraPosition.Builder()
+-                            .target(LatLng(location.latitude, location.longitude))
+-                            .zoom(12.0)
+-                            .build()
+-                    }
++    fun refresh() = manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
++        override fun onList(offlineRegions: Array<OfflineRegion>?) {
++            regions = offlineRegions?.toList().orEmpty()
++        }
++
++        override fun onError(error: String) {
++            message = error
++        }
++    })
++
++    fun start(region: OfflineRegion) {
++        region.setObserver(object : OfflineRegion.OfflineRegionObserver {
++            override fun onStatusChanged(status: OfflineRegionStatus) {
++                val mb = status.completedResourceSize / 1_000_000
++                if (status.isComplete) {
++                    message = "Saved for offline use ($mb MB)."
++                    region.setDownloadState(OfflineRegion.STATE_INACTIVE)
++                } else {
++                    message = "Saving… ${status.completedResourceCount} of ${status.requiredResourceCount} files, $mb MB. Keep the app open."
+                 }
+-            },
+-            onRelease = { it.onDestroy() }
++            }
++
++            override fun onError(error: OfflineRegionError) {
++                message = "Download problem: ${error.message}"
++            }
++
++            override fun mapboxTileCountLimitExceeded(limit: Long) {
++                message = "Area too large. Delete a region or zoom in."
++            }
++        })
++        region.setDownloadState(OfflineRegion.STATE_ACTIVE)
++    }
++
++    fun save() {
++        val m = map ?: return
++        val zoom = m.cameraPosition.zoom
++        if (zoom < 10) {
++            message = "Zoom in further first (to about city level)."
++            return
++        }
++        val definition = OfflineTilePyramidRegionDefinition(
++            STYLE, m.projection.visibleRegion.latLngBounds, zoom, 15.0,
++            context.resources.displayMetrics.density
+         )
+-        Text("Downloaded PMTiles regions are stored outside the APK and remain unrendered until a regional style is selected.")
++        val target = m.cameraPosition.target ?: return
++        val name = "Area %.3f, %.3f".format(target.latitude, target.longitude)
++        message = "Starting download…"
++        manager.createOfflineRegion(definition, name.toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
++            override fun onCreate(offlineRegion: OfflineRegion) {
++                start(offlineRegion)
++                refresh()
++            }
++
++            override fun onError(error: String) {
++                message = error
++            }
++        })
++    }
++
++    LaunchedEffect(Unit) { refresh() }
++
++    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { mapView })
++        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button({ save() }, enabled = map != null) { Text("Save this area") }
++            OutlinedButton({
++                permission.launch(
++                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
++                )
++            }) { Text("My location") }
++        }
++        Text(message)
++        Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
++            regions.forEach { region ->
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text(String(region.metadata), Modifier.weight(1f))
++                    TextButton({
++                        region.definition.bounds?.let { map?.moveCamera(CameraUpdateFactory.newLatLngBounds(it, 0)) }
++                    }) { Text("Show") }
++                    TextButton({ start(region) }) { Text("Resume") }
++                    TextButton({
++                        region.setObserver(null)
++                        region.setDownloadState(OfflineRegion.STATE_INACTIVE)
++                        region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
++                            override fun onDelete() { refresh() }
++                            override fun onError(error: String) { message = error }
++                        })
++                    }) { Text("Delete") }
++                }
++            }
++        }
++        Text("Map data © OpenStreetMap contributors, tiles by OpenFreeMap")
+     }
+ }
