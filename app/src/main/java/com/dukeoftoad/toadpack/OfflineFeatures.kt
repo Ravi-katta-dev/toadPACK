@@ -290,11 +290,16 @@ fun OfflineAIScreen() {
                 } finally { busy = false }
             }
         }) { Text(if (busy) "Searching…" else "Search offline sources") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
             Text(if (modelPath.isBlank()) "Add optional local answer model" else "Replace local answer model")
         }
         Text("A compatible .litertlm model is optional and downloaded separately. Source search and excerpts work without it.")
-        StatusBanner(status, isError = status.contains("failed", true) || status.contains("could not", true))
+        StatusBanner(
+            status,
+            isError = status.contains("failed", true) || status.contains("could not", true) ||
+                status.contains("missing", true)
+        )
         if (answer.isNotBlank()) {
             Text("Answer", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Text(answer)
@@ -428,6 +433,9 @@ fun SharingScreen() {
             }
         }) { Text("Find packs") }
         StatusBanner(receiveStatus, isError = receiveStatus.contains("failed", true) || receiveStatus.contains("could not", true))
+        if (receivedPacks.isEmpty() && receiveStatus.startsWith("No downloadable")) {
+            EmptyStateCard("No packs found", "Check that the sender is sharing and both devices are on the same Wi-Fi network.")
+        }
         receivedPacks.forEach { fileName ->
             OutlinedButton(onClick = {
                 scope.launch {
