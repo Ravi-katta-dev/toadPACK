@@ -329,6 +329,7 @@ fun OfflineMapScreen() {
                 }) { Text(if (searching) "Searching…" else "Search") }
             }
         )
+        if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         placeResults.take(3).forEach { place ->
             TextButton(
                 onClick = {
@@ -355,8 +356,10 @@ fun OfflineMapScreen() {
                 label = { Text("Offline area name") }
             )
             Text(
-                "Estimated download: $estimatedTiles tiles • about ${prettyBytes(estimatedSize)}",
-                style = MaterialTheme.typography.bodySmall
+                if (map == null) "Loading map and calculating the visible area…"
+                else "Estimated download: $estimatedTiles tiles • about ${prettyBytes(estimatedSize)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { save() }, enabled = map != null && !searching) {
