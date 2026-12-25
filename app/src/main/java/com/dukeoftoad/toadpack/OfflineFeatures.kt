@@ -187,8 +187,9 @@ fun OfflineAIScreen() {
     val context = LocalContext.current
     val guides = remember { loadGuides(context) }
     val scope = rememberCoroutineScope()
+    val modelPrefs = remember { context.getSharedPreferences("offline_ai", Context.MODE_PRIVATE) }
     var question by rememberSaveable { mutableStateOf("") }
-    var modelPath by rememberSaveable { mutableStateOf("") }
+    var modelPath by rememberSaveable { mutableStateOf(modelPrefs.getString("model_path", "").orEmpty()) }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
     var answer by rememberSaveable { mutableStateOf("") }
@@ -213,6 +214,7 @@ fun OfflineAIScreen() {
                     destination
                 }
                 modelPath = imported.absolutePath
+                modelPrefs.edit().putString("model_path", modelPath).apply()
                 modelVersion++
                 status = "Model imported. Initializing on device…"
             } catch (error: Exception) { status = "Model import failed: ${error.message}" }
@@ -223,6 +225,8 @@ fun OfflineAIScreen() {
         engine = null
         val path = modelPath.takeIf { it.isNotBlank() }?.let(::File) ?: return@LaunchedEffect
         if (!path.isFile) {
+            modelPrefs.edit().remove("model_path").apply()
+            modelPath = ""
             status = "The imported model file is no longer available. Import it again."
             return@LaunchedEffect
         }
@@ -263,11 +267,11 @@ fun OfflineAIScreen() {
                         if (activeEngine == null) {
                             status = "Found ${found.size} source passage(s). Import a compatible local model to generate a concise answer; source excerpts are shown below."
                         } else {
-                            val promptEvidence = found.joinToString("\\n\\n") { "[${it.title} — ${it.source}]\\n${it.excerpt}" }
+                            val promptEvidence = found.joinToString("\n\n") { "[${it.title} — ${it.source}]\n${it.excerpt}" }
                             answer = withContext(Dispatchers.IO) {
                                 activeEngine.createConversation().use { conversation ->
                                     conversation.sendMessage(
-                                        "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\\n\\nEvidence:\\n$promptEvidence\\n\\nQuestion: $question"
+                                        "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\n\nEvidence:\n$promptEvidence\n\nQuestion: $question"
                                     ).toString()
                                 }
                             }
