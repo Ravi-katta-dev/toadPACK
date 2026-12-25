@@ -143,19 +143,21 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                         queryObject.dispose()
                     }
                 } else {
-                    val found = archive.findByTitle(question.trim().replaceFirstChar { it.uppercase() })
-                    var count = 0
-                    while (found.hasNext() && count++ < 4) {
-                        val entry = found.next()
-                        val item = archive.getEntryByPath(entry.path).getItem(true)
-                        val html = String(item.data.data, Charsets.UTF_8)
-                        val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
-                            android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
-                        } else {
-                            @Suppress("DEPRECATION")
-                            android.text.Html.fromHtml(html).toString()
-                        }.replace(Regex("\\s+"), " ").trim()
-                        if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                    terms.take(4).forEach { term ->
+                        val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
+                        var count = 0
+                        while (found.hasNext() && count++ < 2) {
+                            val entry = found.next()
+                            val item = archive.getEntryByPath(entry.path).getItem(true)
+                            val html = String(item.data.data, Charsets.UTF_8)
+                            val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                            } else {
+                                @Suppress("DEPRECATION")
+                                android.text.Html.fromHtml(html).toString()
+                            }.replace(Regex("\\s+"), " ").trim()
+                            if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                        }
                     }
                 }
             }
