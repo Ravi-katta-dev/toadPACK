@@ -11,7 +11,7 @@ android {
         targetSdk = 37
         // Keep new release-workflow codes above the former unified workflow's 100+run-number range.
         versionCode = 100_000 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
-        versionName = "0.10.0"
+        versionName = "1.0.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     val keystore = System.getenv("KEYSTORE_FILE")
