@@ -10,7 +10,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = 100_000 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     val keystore = System.getenv("KEYSTORE_FILE")
