@@ -41,6 +41,38 @@ class OfflineAnswerTest {
     }
 
     @Test
+    fun articleExtractionRemovesMediaWikiScriptsAndPageChrome() {
+        val text = extractReadableArticleText(
+            """
+            <html><body>
+              <nav>Navigation menu</nav>
+              <script>document.documentElement.classList.replace('client-nojs', 'client-js');</script>
+              <style>.article { display: none; }</style>
+              <div id="mw-content-text"><div class="mw-parser-output">
+                <h1>Trench fever</h1><p>Trench fever is transmitted by body lice.</p>
+              </div></div>
+            </body></html>
+            """.trimIndent()
+        )
+
+        assertTrue(text.contains("Trench fever is transmitted by body lice."))
+        assertFalse(text.contains("document.documentElement"))
+        assertFalse(text.contains("client-nojs"))
+        assertFalse(text.contains("Navigation menu"))
+        assertFalse(text.contains("display: none"))
+    }
+
+    @Test
+    fun articleExtractionCannotMatchTermsFoundOnlyInsideScripts() {
+        val text = extractReadableArticleText(
+            "<main><script>satellite rescue signal</script><p>Boil water before use.</p></main>"
+        )
+
+        assertNull(retrieveEvidence(text, "satellite rescue"))
+        assertEquals("Boil water before use.", retrieveEvidence(text, "boil water"))
+    }
+
+    @Test
     fun evidenceRetrievalUsesCuratedEmergencySynonyms() {
         assertEquals(
             "Apply direct pressure to the hemorrhage.",

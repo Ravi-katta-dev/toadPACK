@@ -7,7 +7,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source links and source-review/access dates; adult choking follows the AHA 2025 algorithm
 - In-app Safety sources catalog with online NFPA, Ready.gov, and CDC references; DownloadManager saves PDF/HTML copies for offline viewing
 - Library download progress indicators and pause/retry controls for safety references
-- Full-text search in ZIM packs that include a full-text index, with an explicit title-search-only fallback for other packs
+- Full-text search in ZIM packs that include a full-text index, with an explicit title-search-only fallback and user-importable validated packs
 - Persistent article bookmarks that reopen the saved article in its offline pack
 - Configurable emergency dialer number (defaults to 112; opens the system dialer for confirmation)
 - App-owned Android notification channels for SOS alerts and offline-map download progress, completion, and failures, with Android 13+ runtime permission controls
@@ -20,7 +20,7 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - ZIM catalog discovery, Android-managed resumable downloads, and an offline article reader
 - Named MapLibre offline areas with tile-count and approximate storage estimates, duplicate-name checks, resume/retry controls, and an app-owned foreground notification with live progress, completion, and failure alerts so tile downloads can continue while the app is backgrounded
 - Online place search through OpenStreetMap Nominatim, plus GPS positioning and imported PMTiles raster region rendering
-- Automatic offline question search across bundled guides and downloaded ZIM packs, with source excerpts and citations; optional LiteRT-LM generation grounded only in retrieved passages, and a no-source refusal
+- Automatic offline question search across bundled guides and ZIM packs, with cleaned source excerpts, citations, and links to the exact offline article; optional LiteRT-LM generation grounded only in retrieved passages, and a no-source refusal
 - QR-code Wi-Fi sharing of downloaded ZIM packs, plus in-app QR scanning, pack discovery, and receiving directly into the Library
 - Nearby Connections text chat with displayed verification codes, explicit acceptance, and locally saved chat history (up to 500 messages)
 

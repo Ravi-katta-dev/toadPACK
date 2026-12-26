@@ -121,6 +121,8 @@ private fun App() {
     val context = LocalContext.current
     val guides = remember { loadGuides(context) }
     var screen by rememberSaveable { mutableStateOf("home") }
+    var pendingReaderFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingReaderPath by rememberSaveable { mutableStateOf<String?>(null) }
     val stateHolder = rememberSaveableStateHolder()
     BackHandler(screen != "home") { screen = "home" }
 
@@ -155,10 +157,21 @@ private fun App() {
             stateHolder.SaveableStateProvider(target) {
                 when (target) {
                     "home" -> Home(guides) { screen = it }
-                    "library" -> LibraryScreen()
+                    "library" -> LibraryScreen(
+                        initialFileName = pendingReaderFile,
+                        initialArticlePath = pendingReaderPath,
+                        onInitialArticleOpened = {
+                            pendingReaderFile = null
+                            pendingReaderPath = null
+                        }
+                    )
                     "tools" -> ToolsScreen()
                     "maps" -> OfflineMapScreen()
-                    "ai" -> OfflineAIScreen()
+                    "ai" -> OfflineAIScreen { fileName, path ->
+                        pendingReaderFile = fileName
+                        pendingReaderPath = path
+                        screen = "library"
+                    }
                     "share" -> SharingScreen()
                     "nearby" -> NearbyChatScreen()
                     "notifications" -> NotificationSettingsScreen()

@@ -60,19 +60,19 @@ private fun removeBookmark(context: Context, bookmark: SavedBookmark) {
     prefs.edit().putStringSet("bookmarks", values).apply()
 }
 
-private fun downloadInfo(context: Context, title: String): DownloadInfo? {
+private fun downloadInfoSnapshot(context: Context): Map<String, DownloadInfo> = buildMap {
     val manager = context.getSystemService(DownloadManager::class.java)
     manager.query(DownloadManager.Query()).use { c ->
-        while (c.moveToNext()) if (c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == title) {
-            return DownloadInfo(
+        while (c.moveToNext()) {
+            val title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: continue
+            put(title, DownloadInfo(
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
                 c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            )
+            ))
         }
     }
-    return null
 }
 
 private data class SafetySource(val title: String, val publisher: String, val url: String, val fileName: String, val mimeType: String)
@@ -194,19 +194,21 @@ private fun forget(context: Context, file: String) {
 }
 
 // File name to DownloadManager status.
-internal fun downloads(context: Context): Map<String, Int> = buildMap {
-    context.getSystemService(DownloadManager::class.java).query(DownloadManager.Query()).use { c ->
-        while (c.moveToNext()) {
-            put(
-                c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)),
-                c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            )
-        }
-    }
+internal fun downloads(context: Context): Map<String, Int> =
+    downloadInfoSnapshot(context).mapValues { it.value.status }
+
+private fun formatDownloadBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1_000_000_000.0)
+    bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
+    else -> "%.0f KB".format(bytes / 1_000.0)
 }
 
 @Composable
-fun LibraryScreen() {
+fun LibraryScreen(
+    initialFileName: String? = null,
+    initialArticlePath: String? = null,
+    onInitialArticleOpened: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<File?>(null) }
@@ -214,16 +216,24 @@ fun LibraryScreen() {
     var bookmarks by remember { mutableStateOf(readBookmarks(context)) }
     var message by remember { mutableStateOf("") }
     var state by remember { mutableStateOf(emptyMap<String, Int>()) }
-    var sourceInfo by remember { mutableStateOf(emptyMap<String, DownloadInfo>()) }
+    var transferInfo by remember { mutableStateOf(emptyMap<String, DownloadInfo>()) }
 
     fun refreshDownloads() = scope.launch {
-        val snapshot = withContext(Dispatchers.IO) {
-            downloads(context) to safetySources.mapNotNull { source ->
-                downloadInfo(context, source.fileName)?.let { source.fileName to it }
-            }.toMap()
+        val snapshot = withContext(Dispatchers.IO) { downloadInfoSnapshot(context) }
+        transferInfo = snapshot
+        state = snapshot.mapValues { it.value.status }
+    }
+
+    LaunchedEffect(initialFileName, initialArticlePath) {
+        val fileName = initialFileName ?: return@LaunchedEffect
+        val target = File(context.getExternalFilesDir(null), fileName)
+        if (target.isFile) {
+            bookmarkPath = initialArticlePath
+            open = target
+        } else {
+            message = "The offline pack $fileName is not on this device."
         }
-        state = snapshot.first
-        sourceInfo = snapshot.second
+        onInitialArticleOpened()
     }
 
     LaunchedEffect(Unit) {
@@ -248,6 +258,11 @@ fun LibraryScreen() {
         it.name.endsWith(".zim") && (state[it.name] ?: DownloadManager.STATUS_SUCCESSFUL) == DownloadManager.STATUS_SUCCESSFUL
     }
     val storageBytes = files.sumOf { it.length() }
+    val fileNames = files.mapTo(mutableSetOf(), File::getName)
+    val packDownloads = transferInfo.filter { (name, info) ->
+        name.endsWith(".zim", ignoreCase = true) && name !in fileNames &&
+            info.status != DownloadManager.STATUS_SUCCESSFUL
+    }.toList()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("Library", "Your saved knowledge packs, reading list, and trusted safety references.") }
         item {
@@ -259,6 +274,13 @@ fun LibraryScreen() {
                     }
                     Text("ON DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
+            }
+        }
+        item {
+            ZimPackImportControl { imported ->
+                val searchLabel = if (imported.hasFullTextIndex) "full-text search" else "title search only"
+                message = "Imported ${imported.file.name}; $searchLabel is available."
+                refreshDownloads()
             }
         }
         if (files.isEmpty()) item {
@@ -297,8 +319,35 @@ fun LibraryScreen() {
                 }
             }
         }
-        state.filterKeys { it.endsWith(".zim") && it !in files.map(File::getName) }.forEach { (name, status) ->
-            item { Text("$name — ${downloadStatus(status)}") }
+        items(packDownloads, key = { it.second.id }) { (name, info) ->
+            val inProgress = info.status == DownloadManager.STATUS_PENDING ||
+                info.status == DownloadManager.STATUS_RUNNING || info.status == DownloadManager.STATUS_PAUSED
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(name, style = MaterialTheme.typography.titleSmall)
+                    Text(downloadStatus(info.status), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (info.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("${formatDownloadBytes(info.downloaded)} of ${formatDownloadBytes(info.total)}",
+                            style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        if (inProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("${formatDownloadBytes(info.downloaded)} transferred; total size unavailable",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (inProgress) {
+                        TextButton(onClick = {
+                            context.getSystemService(DownloadManager::class.java).remove(info.id)
+                            message = "Canceled $name"
+                            refreshDownloads()
+                        }) { Text("Cancel") }
+                    }
+                }
+            }
         }
         item {
             Spacer(Modifier.height(12.dp))
@@ -306,7 +355,7 @@ fun LibraryScreen() {
         }
         items(safetySources) { source ->
             val status = state[source.fileName]
-            val info = sourceInfo[source.fileName]
+            val info = transferInfo[source.fileName]
             val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
             val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
             Card(Modifier.fillMaxWidth()) {
@@ -314,9 +363,14 @@ fun LibraryScreen() {
                     Text(source.title, style = MaterialTheme.typography.titleMedium)
                     Text(source.publisher, style = MaterialTheme.typography.bodySmall)
                     Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (info != null && info.total > 0 && info.status != DownloadManager.STATUS_SUCCESSFUL) {
-                        LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                        Text("${info.downloaded / 1024} KB / ${info.total / 1024} KB", style = MaterialTheme.typography.labelSmall)
+                    if (info != null && info.status != DownloadManager.STATUS_SUCCESSFUL) {
+                        if (info.total > 0) {
+                            LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            Text("${formatDownloadBytes(info.downloaded)} of ${formatDownloadBytes(info.total)}", style = MaterialTheme.typography.labelSmall)
+                        } else {
+                            if (inProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("${formatDownloadBytes(info.downloaded)} transferred; total size unavailable", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
