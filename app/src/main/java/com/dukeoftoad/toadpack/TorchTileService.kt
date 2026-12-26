@@ -61,8 +61,6 @@ class TorchTileService : TileService() {
             return
         }
         val actualOn = prefs.getBoolean("actual_on", false)
-        // CameraManager's callback is the source of truth. Do not optimistically
-        // persist the requested state: the camera may reject or delay the change.
         runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !actualOn) }
             .onSuccess { refreshTile(actualOn) }
             .onFailure {

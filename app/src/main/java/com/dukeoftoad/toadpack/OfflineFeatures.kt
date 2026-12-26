@@ -632,7 +632,7 @@ private fun startLibraryServer(
                 try {
                     val client = server.accept()
                     currentClient.set(client)
-                    runCatching { serveOne(context, client, token) } // one bad client must not stop the server
+                    runCatching { serveOne(context, client, token) }
                     currentClient.compareAndSet(client, null)
                 } catch (_: java.net.SocketTimeoutException) {
                     continue
@@ -682,7 +682,7 @@ private fun serveOne(context: Context, socket: Socket, token: String) {
         val requestPath = request.substringAfter(" ").substringBefore(" ")
         val path = requestPath.removePrefix("/share/$token/").substringBefore('?')
         val files = context.getExternalFilesDir(null)?.listFiles().orEmpty()
-            .filter { it.name.endsWith(".zim") && (downloads(context)[it.name] ?: 8) == 8 } // 8 = successful
+            .filter { it.name.endsWith(".zim") && (downloads(context)[it.name] ?: 8) == 8 }
 
         if (requestPath != "/share/$token/" && !requestPath.startsWith("/share/$token/")) {
             serveText(output, "Not found", "404 Not Found")

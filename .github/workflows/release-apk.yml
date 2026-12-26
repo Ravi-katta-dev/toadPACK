@@ -5,19 +5,40 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Signed GitHub Release or unsigned build artifact only
+        required: true
+        type: choice
+        default: signed-release
+        options:
+          - signed-release
+          - unsigned-artifact
+      release_tag:
+        description: Version tag to publish, matching app versionName (for example v1.0.0)
+        required: true
+        type: string
+        default: v1.0.0
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: apk-release-${{ github.ref }}
+  group: apk-release
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build and verify signed APK
+    name: Build and verify APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.release.outputs.mode }}
+      version_name: ${{ steps.release.outputs.version_name }}
+      release_tag: ${{ steps.release.outputs.release_tag }}
+      asset_name: ${{ steps.apk.outputs.asset_name }}
     steps:
       - name: Check out source and tags
         uses: actions/checkout@v5
@@ -25,15 +46,74 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate manual release ref
-        if: github.event_name == 'workflow_dispatch'
+      - name: Validate release mode, version, and target
+        id: release
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Manual APK publishing must be run from the main branch. Select main in the Run workflow branch selector."
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            MODE="signed-release"
+          else
+            MODE="${INPUT_MODE:-signed-release}"
+          fi
+          case "$MODE" in
+            signed-release|unsigned-artifact) ;;
+            *) echo "::error::Unsupported release mode: $MODE"; exit 1 ;;
+          esac
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$MODE" != "signed-release" ]]; then
+            echo "::error::Version tags can only start a signed release."
             exit 1
           fi
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Manual builds must run from main. Select main in the branch selector."
+            exit 1
+          fi
+
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::versionName must be a stable MAJOR.MINOR.PATCH value; found '$VERSION_NAME'."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="$INPUT_RELEASE_TAG"
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tag must use vMAJOR.MINOR.PATCH format; found '$RELEASE_TAG'."
+            exit 1
+          fi
+          if [[ "${RELEASE_TAG#v}" != "$VERSION_NAME" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match app version v$VERSION_NAME. Bump app/build.gradle.kts first."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]] && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release tag $GITHUB_REF_NAME must point to a commit on origin/main."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] && git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            EXISTING_TAG_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+            if [[ "$EXISTING_TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $RELEASE_TAG already points to $EXISTING_TAG_COMMIT, not this main commit $GITHUB_SHA. Do not overwrite a published version tag; bump versionName for a new release."
+              exit 1
+            fi
+          fi
+
+          if [[ "$MODE" == "signed-release" ]] && gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Bump versionName before publishing another release."
+            exit 1
+          fi
+
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -52,37 +132,9 @@ jobs:
 
       - name: Set up Gradle and dependency cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.9.3
-
-      - name: Check release version and tag target
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          if [[ -z "$VERSION_NAME" ]]; then
-            echo "::error::Could not read versionName from app/build.gradle.kts"
-            exit 1
-          fi
-
-          RELEASE_TAG="v$VERSION_NAME"
-          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "$RELEASE_TAG" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match app version $RELEASE_TAG"
-            exit 1
-          fi
-
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] && git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
-            EXISTING_TAG_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
-            if [[ "$EXISTING_TAG_COMMIT" != "$GITHUB_SHA" ]]; then
-              echo "::error::Tag $RELEASE_TAG already points to $EXISTING_TAG_COMMIT, not this main commit $GITHUB_SHA. Do not overwrite a published version tag; bump versionName for a new release."
-              exit 1
-            fi
-          fi
-
-          echo "APP_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
 
       - name: Require and restore the existing signing key
+        if: steps.release.outputs.mode == 'signed-release'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -107,58 +159,110 @@ jobs:
           echo "Existing signing key restored and alias validated."
 
       - name: Build APK using the configured release signing key
+        if: steps.release.outputs.mode == 'signed-release'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace :app:assembleRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
-      - name: Verify APK signature and prepare release asset
+      - name: Build unsigned APK artifact
+        if: steps.release.outputs.mode == 'unsigned-artifact'
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify APK metadata and prepare artifact
+        id: apk
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [[ "${{ steps.release.outputs.mode }}" == "signed-release" ]]; then
+            SOURCE_APK="app/build/outputs/apk/release/app-release.apk"
+            ASSET_SUFFIX=""
+          else
+            SOURCE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+            ASSET_SUFFIX="-unsigned"
+          fi
           test -s "$SOURCE_APK"
 
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
-          if [[ -z "$APKSIGNER" ]]; then
-            echo "::error::Android apksigner was not found after the build."
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print | sort -V | tail -n 1)"
+          if [[ -z "$AAPT" ]]; then
+            echo "::error::Android aapt was not found after the build."
             exit 1
           fi
-          "$APKSIGNER" verify --verbose "$SOURCE_APK"
+          BADGING="$("$AAPT" dump badging "$SOURCE_APK")"
+          ACTUAL_PACKAGE="$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" <<< "$BADGING")"
+          ACTUAL_VERSION="$(sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$BADGING")"
+          EXPECTED_VERSION="${{ steps.release.outputs.version_name }}"
+          if [[ "$ACTUAL_PACKAGE" != "com.dukeoftoad.toadpack" || "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::APK metadata mismatch. Found package '$ACTUAL_PACKAGE', version '$ACTUAL_VERSION'; expected com.dukeoftoad.toadpack $EXPECTED_VERSION."
+            exit 1
+          fi
 
-          RELEASE_APK="app/build/outputs/apk/release/toadPACK-${APP_VERSION_NAME}-${GITHUB_RUN_NUMBER}.apk"
-          cp "$SOURCE_APK" "$RELEASE_APK"
-          echo "RELEASE_APK=$RELEASE_APK" >> "$GITHUB_ENV"
+          if [[ "${{ steps.release.outputs.mode }}" == "signed-release" ]]; then
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+            if [[ -z "$APKSIGNER" ]]; then
+              echo "::error::Android apksigner was not found after the build."
+              exit 1
+            fi
+            "$APKSIGNER" verify --verbose "$SOURCE_APK"
+          fi
+
+          ASSET_NAME="toadPACK-${EXPECTED_VERSION}-${GITHUB_RUN_NUMBER}${ASSET_SUFFIX}.apk"
+          mkdir -p release-assets
+          cp "$SOURCE_APK" "release-assets/$ASSET_NAME"
+          echo "asset_name=$ASSET_NAME" >> "$GITHUB_OUTPUT"
           {
-            echo "### Signed APK"
-            echo "- Version: `$APP_VERSION_NAME`"
-            echo "- Release tag: `$RELEASE_TAG`"
+            if [[ "${{ steps.release.outputs.mode }}" == "signed-release" ]]; then
+              echo "### Signed APK"
+            else
+              echo "### Unsigned APK build artifact"
+            fi
+            echo "- Version: `${EXPECTED_VERSION}`"
+            echo "- Release tag: `${{ steps.release.outputs.release_tag }}`"
             echo "- Workflow run: `$GITHUB_RUN_NUMBER`"
-            echo "- APK signature verification: passed"
-            echo "- Signing secrets were required; no debug-key fallback was allowed."
+            echo "- APK package/version metadata: verified"
+            if [[ "${{ steps.release.outputs.mode }}" == "signed-release" ]]; then
+              echo "- APK signature verification: passed"
+              echo "- Signing secrets were required; no debug-key fallback was allowed."
+            else
+              echo "- This artifact is unsigned and cannot update an installed signed app."
+              echo "- No GitHub Release or version tag was created."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload signed APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: toadPACK-apk-${{ github.run_number }}
-          path: ${{ env.RELEASE_APK }}
+          path: release-assets/${{ steps.apk.outputs.asset_name }}
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ github.token }}
-          tag_name: ${{ env.RELEASE_TAG }}
-          target_commitish: ${{ github.sha }}
-          name: toadPACK ${{ env.RELEASE_TAG }}
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: ${{ env.RELEASE_APK }}
 
       - name: Remove temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/toadpack-release.jks"
+
+  publish:
+    name: Publish signed GitHub Release
+    if: needs.build.outputs.mode == 'signed-release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: toadPACK-apk-${{ github.run_number }}
+          path: release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ github.token }}
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: toadPACK v${{ needs.build.outputs.version_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-assets/${{ needs.build.outputs.asset_name }}

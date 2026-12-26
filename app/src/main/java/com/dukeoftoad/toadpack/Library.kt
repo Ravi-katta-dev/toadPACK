@@ -77,7 +77,6 @@ private fun downloadInfoSnapshot(context: Context): Map<String, DownloadInfo> = 
 
 private data class SafetySource(val title: String, val publisher: String, val url: String, val fileName: String, val mimeType: String)
 
-// Official reference material is fetched on demand and stored for offline use.
 private val safetySources = listOf(
     SafetySource("Campfire safety", "National Fire Protection Association", "https://www.nfpa.org/-/media/project/storefront/catalog/files/safety-tip-sheets/campingfiresafetytips.pdf?rev=336561416e104186a41a40b07cdc7b8d", "nfpa-campfire-safety.pdf", "application/pdf"),
     SafetySource("Emergency preparedness and severe weather", "Ready.gov / FEMA", "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf", "readygov-emergency-preparedness.pdf", "application/pdf"),
@@ -90,7 +89,6 @@ private val packs = listOf(
     "Wikipedia: medicine" to "wikipedia_en_medicine"
 )
 
-// Asks the Kiwix catalog for the current file, taking the smallest variant.
 private fun latestUrl(name: String): String {
     require(name.matches(Regex("[a-z0-9_]+"))) { "Invalid pack catalogue name." }
     val connection = URL("https://library.kiwix.org/catalog/v2/entries?name=$name&count=20")
@@ -121,7 +119,6 @@ private fun latestUrl(name: String): String {
     return links.minByOrNull { it.first }?.second ?: error("Pack not found in catalog")
 }
 
-// DownloadManager owns the transfer and its system notification.
 private fun download(context: Context, url: String) {
     val uri = Uri.parse(url)
     require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Pack downloads must use HTTPS." }
@@ -181,7 +178,6 @@ private fun downloadStatus(status: Int?): String = when (status) {
     else -> "Unknown"
 }
 
-// Drops DownloadManager's record too, so the pack can be downloaded again.
 private fun forget(context: Context, file: String) {
     val manager = context.getSystemService(DownloadManager::class.java)
     manager.query(DownloadManager.Query()).use { c ->
@@ -193,7 +189,6 @@ private fun forget(context: Context, file: String) {
     }
 }
 
-// File name to DownloadManager status.
 internal fun downloads(context: Context): Map<String, Int> =
     downloadInfoSnapshot(context).mapValues { it.value.status }
 
@@ -637,7 +632,6 @@ private fun Reader(
                             currentPath = Uri.parse(u).path.orEmpty().removePrefix("/")
                         }
 
-                        // Serve article resources only from this local ZIM archive.
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                             if (request.url.scheme != "https" || request.url.host != "zim.local") {
                                 return WebResourceResponse(

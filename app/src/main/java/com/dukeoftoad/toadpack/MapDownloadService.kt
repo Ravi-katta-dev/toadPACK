@@ -45,8 +45,6 @@ class MapDownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, foregroundServiceType: Int) {
-        // Android 15+ enforces a cumulative time limit for dataSync foreground services.
-        // MapLibre owns the tile work; stop this notification service promptly when timed out.
         stopForeground(STOP_FOREGROUND_REMOVE)
         val openApp = PendingIntent.getActivity(
             this,
@@ -190,7 +188,6 @@ class MapDownloadService : Service() {
                     }
 
                     override fun onError(error: String) {
-                        // Keep the foreground service if region state cannot be verified.
                     }
                 })
             }
