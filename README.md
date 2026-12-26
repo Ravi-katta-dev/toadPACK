@@ -35,12 +35,12 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 GitHub Actions is split into three workflows:
 
 - **Android CI** (`.github/workflows/android-ci.yml`) runs on relevant pull requests and pushes to `main`. It validates the bundled guide JSON, runs Android lint and unit tests, and compiles both debug and release variants. It does not receive release signing secrets.
-- **Signed APK release** (`.github/workflows/release-apk.yml`) runs for `v*` tags or manually. It builds the non-debuggable `assembleRelease` variant, requires all signing secrets, verifies the key alias and resulting APK signature, uploads the APK as a workflow artifact, and publishes a GitHub Release when started by a matching version tag. A tag must match the app's `versionName` (currently `v0.9.1`).
+- **Signed APK release** (`.github/workflows/release-apk.yml`) runs for `v*` tags or manually. It builds the non-debuggable `assembleRelease` variant, requires all signing secrets, verifies the key alias and resulting APK signature, uploads the APK as a workflow artifact, and publishes a GitHub Release when started by a matching version tag. A tag must match the app's `versionName` (currently `v0.10.0`).
 - **CodeQL** (`.github/workflows/codeql.yml`) analyzes Kotlin/Java on pull requests, pushes to `main`, manual runs, and a weekly schedule.
 
 For signed APK releases, add these repository Actions secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (base64 of the existing release keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The keystore must be the same signing key used for the already-installed app; a new key cannot sign an in-place upgrade over an app signed with a different key. Identify the alias with `keytool -list -keystore release.jks`; encode the keystore with `base64 -w 0 release.jks` (or `base64 release.jks | tr -d '\\n'` on macOS). Paste the encoded value directly into the `KEYSTORE_BASE64` secret, never into chat or source control. The release workflow intentionally fails when a secret is missing instead of silently producing an unusable update APK.
 
-The app version is `0.9.1`. Release `versionCode` uses a new high-water base above the former unified workflow's run-number range, then increases with each signed-release workflow run.
+The app version is `0.10.0`. Release `versionCode` uses a new high-water base above the former unified workflow's run-number range, then increases with each signed-release workflow run.
 
 ## Offline behavior
 
