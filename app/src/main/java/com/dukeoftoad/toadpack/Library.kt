@@ -37,6 +37,7 @@ private const val BASE = "https://zim.local/"
 
 private data class SavedBookmark(val file: String, val path: String, val title: String)
 private data class DownloadInfo(val id: Long, val status: Int, val downloaded: Long, val total: Long)
+private data class ZimSearchOutcome(val results: List<Pair<String, String>>, val error: String? = null)
 
 private fun readBookmarks(context: Context): List<SavedBookmark> = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     .getStringSet("bookmarks", emptySet()).orEmpty().mapNotNull { value ->
@@ -215,22 +216,23 @@ fun LibraryScreen() {
     var state by remember { mutableStateOf(emptyMap<String, Int>()) }
     var sourceInfo by remember { mutableStateOf(emptyMap<String, DownloadInfo>()) }
 
-    fun refreshDownloads() {
-        scope.launch {
-            val snapshot = withContext(Dispatchers.IO) {
-                downloads(context) to safetySources.mapNotNull { source ->
-                    downloadInfo(context, source.fileName)?.let { source.fileName to it }
-                }.toMap()
-            }
-            state = snapshot.first
-            sourceInfo = snapshot.second
+    fun refreshDownloads() = scope.launch {
+        val snapshot = withContext(Dispatchers.IO) {
+            downloads(context) to safetySources.mapNotNull { source ->
+                downloadInfo(context, source.fileName)?.let { source.fileName to it }
+            }.toMap()
         }
+        state = snapshot.first
+        sourceInfo = snapshot.second
     }
 
     LaunchedEffect(Unit) {
         while (true) {
-            refreshDownloads()
-            delay(1500)
+            refreshDownloads().join()
+            val downloading = state.values.any {
+                it == DownloadManager.STATUS_RUNNING || it == DownloadManager.STATUS_PENDING
+            }
+            delay(if (downloading) 2_000 else 10_000)
         }
     }
     open?.let { file ->
@@ -370,7 +372,7 @@ fun LibraryScreen() {
 
 private fun url(path: String) = BASE + Uri.encode(path, "/")
 
-private fun searchZimArchive(archive: Archive, query: String, fullText: Boolean): List<Pair<String, String>> =
+private fun searchZimArchive(archive: Archive, query: String, fullText: Boolean): Result<List<Pair<String, String>>> =
     runCatching {
         if (fullText && archive.hasFulltextIndex()) {
             val queryObject = Query(query)
@@ -409,7 +411,7 @@ private fun searchZimArchive(archive: Archive, query: String, fullText: Boolean)
                 found.dispose()
             }
         }
-    }.getOrDefault(emptyList())
+    }
 
 @Composable
 private fun Reader(
@@ -457,6 +459,7 @@ private fun Reader(
     var currentPath by remember(activeArchive) { mutableStateOf(initialPath.orEmpty()) }
     var results by remember(activeArchive) { mutableStateOf(emptyList<Pair<String, String>>()) }
     var searching by remember(activeArchive) { mutableStateOf(false) }
+    var searchError by remember(activeArchive) { mutableStateOf<String?>(null) }
     var canGoBack by remember(activeArchive) { mutableStateOf(false) }
 
     DisposableEffect(activeArchive) {
@@ -474,12 +477,19 @@ private fun Reader(
     LaunchedEffect(activeArchive, query, fullText) {
         if (query.isBlank()) {
             results = emptyList()
+            searchError = null
             searching = false
         } else {
             searching = true
-            results = withContext(Dispatchers.IO) {
+            results = emptyList()
+            searchError = null
+            delay(250)
+            val outcome = withContext(Dispatchers.IO) {
                 searchZimArchive(activeArchive, query.trim(), fullText)
             }
+            results = outcome.getOrDefault(emptyList())
+            searchError = outcome.exceptionOrNull()?.message?.takeIf(String::isNotBlank)
+                ?: outcome.exceptionOrNull()?.let { "Search failed for this pack." }
             searching = false
         }
     }
@@ -491,7 +501,10 @@ private fun Reader(
             { query = it },
             Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text(if (fullText) "Search article text" else "Search titles") }
+            label = { Text(if (fullText) "Search article text" else "Search titles") },
+            trailingIcon = {
+                if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+            }
         )
         if (activeArchive.hasFulltextIndex()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -508,7 +521,14 @@ private fun Reader(
             )
         }
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!searching && query.isNotBlank() && results.isEmpty()) {
+        if (searchError != null) {
+            Text(
+                searchError.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (!searching && searchError == null && query.isNotBlank() && results.isEmpty()) {
             Text(
                 "No matching articles in this pack. Try another title or search phrase.",
                 style = MaterialTheme.typography.bodySmall,
@@ -516,6 +536,7 @@ private fun Reader(
             )
         }
         if (results.isNotEmpty()) {
+            Text("${results.size} matching articles${if (results.size == 20) " (showing first 20)" else ""}", style = MaterialTheme.typography.labelSmall)
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)

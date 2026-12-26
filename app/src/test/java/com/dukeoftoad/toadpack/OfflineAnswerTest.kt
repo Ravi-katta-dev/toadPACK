@@ -8,15 +8,15 @@ import org.junit.Test
 
 class OfflineAnswerTest {
     private val guides = listOf(
-        Guide("Severe bleeding", listOf("Press a clean cloth on the wound."), "American Red Cross"),
+        Guide("Severe bleeding", listOf("Press a clean cloth over the bleeding wound."), "American Red Cross"),
         Guide("Burn first aid", listOf("Cool the burn with water."), "NHS")
     )
 
     @Test
     fun returnsTheMatchingSourceExcerpt() {
-        val answer = groundedAnswer(guides, "How do I stop severe bleeding?")
+        val answer = groundedAnswer(guides, "How do I stop bleeding?")
         assertEquals("Severe bleeding", answer.guide?.title)
-        assertEquals("Press a clean cloth on the wound.", answer.excerpt)
+        assertEquals("Press a clean cloth over the bleeding wound.", answer.excerpt)
     }
 
     @Test
@@ -38,6 +38,22 @@ class OfflineAnswerTest {
     @Test
     fun evidenceRetrievalRefusesUnmatchedQuestions() {
         assertNull(retrieveEvidence("Boil water for one minute.", "Where is the nearest satellite?"))
+    }
+
+    @Test
+    fun evidenceRetrievalUsesCuratedEmergencySynonyms() {
+        assertEquals(
+            "Apply direct pressure to the hemorrhage.",
+            retrieveEvidence("Apply direct pressure to the hemorrhage.", "How to stop bleeding")
+        )
+    }
+
+    @Test
+    fun groundedAnswerDoesNotReturnAnUnrelatedFirstStep() {
+        val titleOnly = listOf(Guide("Bleeding guide", listOf("Call for help."), "Field manual"))
+        val answer = groundedAnswer(titleOnly, "bleeding")
+        assertNull(answer.guide)
+        assertEquals("", answer.excerpt)
     }
 
     @Test

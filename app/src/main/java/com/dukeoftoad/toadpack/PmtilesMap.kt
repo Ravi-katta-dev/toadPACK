@@ -11,9 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -43,6 +45,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
@@ -122,6 +125,7 @@ internal fun PmtilesMapScreen() {
     }
     var position by remember { mutableStateOf<Location?>(null) }
     var mapStyleReady by remember { mutableStateOf(false) }
+    var activeMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var status by remember { mutableStateOf("") }
     var hasLocationPermission by remember {
         mutableStateOf(
@@ -193,20 +197,37 @@ internal fun PmtilesMapScreen() {
         onDispose { manager.removeUpdates(listener) }
     }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Offline map")
-        Button(onClick = { pmtilesPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-            Text(if (tilePath == null) "Import raster PMTiles region" else "Replace offline region")
-        }
-        if (!hasLocationPermission) {
-            OutlinedButton(onClick = { locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) {
-                Text("Enable GPS location")
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ScreenHeader("Offline map", "View your imported raster region and choose when to center on GPS.")
+            Button(onClick = { pmtilesPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+                Text(if (tilePath == null) "Import raster PMTiles region" else "Replace offline region")
             }
-        } else {
-            Text(position?.let { "GPS ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS…")
+            if (!hasLocationPermission) {
+                OutlinedButton(onClick = { locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) {
+                    Text("Enable GPS location")
+                }
+            } else {
+                Text(position?.let { "GPS ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS…")
+            }
+            OutlinedButton(
+                enabled = position != null && mapStyleReady,
+                onClick = {
+                    position?.let { location ->
+                        activeMap?.animateCamera(
+                            org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
+                                LatLng(location.latitude, location.longitude), 11.0
+                            )
+                        )
+                    }
+                }
+            ) { Text("Center on location") }
+            if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area. Vector archives need a style with matching source layers.")
+            status.takeIf(String::isNotBlank)?.let { Text(it) }
         }
-        if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area. Vector archives need a style with matching source layers.")
-        status.takeIf(String::isNotBlank)?.let { Text(it) }
 
         val mapView = remember {
             MapLibre.getInstance(context)
@@ -236,6 +257,7 @@ internal fun PmtilesMapScreen() {
             mapStyleReady = false
             val file = tilePath?.let(::File)
             mapView.getMapAsync { map ->
+                activeMap = map
                 if (file != null && file.isFile) {
                     map.setStyle(Style.Builder().fromJson(rasterPmtilesStyle(file))) { style ->
                         val initial = position
@@ -271,15 +293,11 @@ internal fun PmtilesMapScreen() {
                     map.style?.getSourceAs<GeoJsonSource>(LOCATION_SOURCE_ID)?.setGeoJson(
                         Feature.fromGeometry(Point.fromLngLat(location.longitude, location.latitude))
                     )
-                    map.cameraPosition = CameraPosition.Builder()
-                        .target(LatLng(location.latitude, location.longitude))
-                        .zoom(11.0)
-                        .build()
                 }
             }
         }
         AndroidView(
-            modifier = Modifier.fillMaxWidth().height(420.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 170.dp),
             factory = { mapView },
             update = {},
             onRelease = {}

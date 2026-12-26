@@ -7,13 +7,13 @@ toadPACK is a dark-first, offline-first Android emergency field kit.
 - Offline first-aid, safe-water, fire-safety, and emergency-shelter guides with source links and source-review/access dates; adult choking follows the AHA 2025 algorithm
 - In-app Safety sources catalog with online NFPA, Ready.gov, and CDC references; DownloadManager saves PDF/HTML copies for offline viewing
 - Library download progress indicators and pause/retry controls for safety references
-- Full-text search in ZIM packs that include a full-text index, with title-search fallback
+- Full-text search in ZIM packs that include a full-text index, with an explicit title-search-only fallback for other packs
 - Persistent article bookmarks that reopen the saved article in its offline pack
 - Configurable emergency dialer number (defaults to 112; opens the system dialer for confirmation)
 - App-owned Android notification channels for SOS alerts and offline-map download progress, completion, and failures, with Android 13+ runtime permission controls
 - Quick Settings `toadPACK Torch` tile for toggling the device flashlight without opening the app
 
-- Searchable, source-attributed offline emergency guides
+- Ranked, all-term offline guide search with field filters, curated emergency synonyms, highlighted match excerpts, and direct links to matching steps
 - Permanent emergency dialer shortcut
 - SOS flashlight signal
 - Compass with optional true-north correction from the last known location, plus a glanceable locally saved medical card and a quick SOS torch control

@@ -65,30 +65,39 @@ import kotlin.concurrent.thread
 
 internal data class GroundedAnswer(val guide: Guide?, val excerpt: String)
 
+private fun requiredEvidenceMatches(concepts: List<Set<String>>): Int =
+    if (concepts.isEmpty()) 0 else maxOf(1, (concepts.size * 2 + 2) / 3)
+
+private fun hasRelevantCoverage(text: String, concepts: List<Set<String>>): Boolean =
+    matchingQueryConceptCount(text, concepts) >= requiredEvidenceMatches(concepts)
+
 internal fun groundedAnswer(guides: List<Guide>, question: String): GroundedAnswer {
-    val terms = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
-    if (terms.isEmpty()) return GroundedAnswer(null, "")
+    val concepts = searchQueryConcepts(question)
+    if (concepts.isEmpty()) return GroundedAnswer(null, "")
 
-    val match = guides.map { guide ->
-        val searchable = (guide.title + " " + guide.steps.joinToString(" ")).lowercase()
-        guide to terms.count { searchable.contains(it) }
-    }.filter { it.second > 0 }.maxWithOrNull(compareBy<Pair<Guide, Int>> { it.second }.thenByDescending { it.first.steps.size })
+    val match = guides.mapIndexedNotNull { index, guide ->
+        val searchable = "${guide.title} ${guide.steps.joinToString(" ")} ${guide.source}"
+        val score = matchingQueryConceptCount(searchable, concepts)
+        if (hasRelevantCoverage(searchable, concepts)) Triple(index, guide, score) else null
+    }.sortedWith(compareByDescending<Triple<Int, Guide, Int>> { it.third }.thenBy { it.first }).firstOrNull()
 
-    val (guide, _) = match ?: return GroundedAnswer(null, "")
-    val excerpt = guide.steps.firstOrNull { step ->
-        val searchable = step.lowercase()
-        terms.any { searchable.contains(it) }
-    } ?: guide.steps.firstOrNull().orEmpty()
+    val guide = match?.second ?: return GroundedAnswer(null, "")
+    val excerpt = guide.steps
+        .map { step -> step to matchingQueryConceptCount(step, concepts) }
+        .filter { it.second >= requiredEvidenceMatches(concepts) }
+        .maxByOrNull { it.second }
+        ?.first
+        ?: return GroundedAnswer(null, "")
     return GroundedAnswer(guide, excerpt)
 }
 
 internal fun retrieveEvidence(text: String, question: String): String? {
-    val terms = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
-    if (terms.isEmpty()) return null
+    val concepts = searchQueryConcepts(question)
+    if (concepts.isEmpty()) return null
     val sentences = text.split(Regex("(?<=[.!?])\\s+")).map(String::trim).filter(String::isNotEmpty)
     val scored = sentences.map { sentence ->
-        sentence to terms.count { sentence.contains(it, ignoreCase = true) }
-    }.filter { it.second > 0 }.sortedByDescending { it.second }.take(4)
+        sentence to matchingQueryConceptCount(sentence, concepts)
+    }.filter { it.second >= requiredEvidenceMatches(concepts) }.sortedByDescending { it.second }.take(4)
     return scored.takeIf { it.isNotEmpty() }?.joinToString(" ") { it.first }
 }
 
@@ -110,16 +119,18 @@ internal fun isRestrictedModelTopic(question: String, sourceTitle: String, sourc
 internal data class OfflineEvidence(val title: String, val source: String, val excerpt: String)
 
 internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, question: String): List<OfflineEvidence> {
-    val terms = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
-    if (terms.isEmpty()) return emptyList()
+    val concepts = searchQueryConcepts(question)
+    if (concepts.isEmpty()) return emptyList()
     val results = mutableListOf<Pair<Int, OfflineEvidence>>()
 
     guides.forEach { guide ->
         val text = guide.steps.joinToString(" ")
-        val score = terms.count { (guide.title + " " + text).contains(it, ignoreCase = true) }
-        if (score > 0) {
-            val excerpt = retrieveEvidence(text, question) ?: text.take(1200)
-            results += score to OfflineEvidence(guide.title, guide.source, excerpt.take(1800))
+        val excerpt = retrieveEvidence(text, question)
+        val searchable = "${guide.title} ${guide.source} $text"
+        val score = matchingQueryConceptCount(searchable, concepts)
+        if (excerpt != null && hasRelevantCoverage(searchable, concepts)) {
+            results += (score * 100 + matchingQueryConceptCount(guide.title, concepts) * 15) to
+                OfflineEvidence(guide.title, guide.source, excerpt.take(1800))
         }
     }
 
@@ -148,10 +159,11 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                                         @Suppress("DEPRECATION")
                                         android.text.Html.fromHtml(html).toString()
                                     }.replace(Regex("\\s+"), " ").trim()
-                                    val excerpt = retrieveEvidence(plain, question) ?: plain.take(1200)
-                                    if (excerpt.isNotBlank()) {
-                                        val score = terms.count { (entry.title + " " + excerpt).contains(it, ignoreCase = true) }
-                                        results += score.coerceAtLeast(1) to OfflineEvidence(entry.title, file.name, excerpt.take(1800))
+                                    val excerpt = retrieveEvidence(plain, question)
+                                    if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
+                                        val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
+                                        results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
+                                            OfflineEvidence(entry.title, file.name, excerpt.take(1800))
                                     }
                                 }
                             } finally { found.dispose() }
@@ -161,24 +173,31 @@ internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, quest
                         queryObject.dispose()
                     }
                 } else {
-                    terms.take(4).forEach { term ->
-                        val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
-                        try {
-                            var count = 0
-                            while (found.hasNext() && count++ < 2) {
-                                val entry = found.next()
-                                val item = archive.getEntryByPath(entry.path).getItem(true)
-                                val html = String(item.data.data, Charsets.UTF_8)
-                                val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
-                                    android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    android.text.Html.fromHtml(html).toString()
-                                }.replace(Regex("\\s+"), " ").trim()
-                                if (plain.isNotBlank()) results += 1 to OfflineEvidence(entry.title, file.name, plain.take(1200))
+                    concepts.take(4).forEach { concept ->
+                        concept.sorted().take(2).forEach { term ->
+                            val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
+                            try {
+                                var count = 0
+                                while (found.hasNext() && count++ < 2) {
+                                    val entry = found.next()
+                                    val item = archive.getEntryByPath(entry.path).getItem(true)
+                                    val html = String(item.data.data, Charsets.UTF_8)
+                                    val plain = if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                        android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                                    } else {
+                                        @Suppress("DEPRECATION")
+                                        android.text.Html.fromHtml(html).toString()
+                                    }.replace(Regex("\\s+"), " ").trim()
+                                    val excerpt = retrieveEvidence(plain, question)
+                                    if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
+                                        val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
+                                        results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
+                                            OfflineEvidence(entry.title, file.name, excerpt.take(1800))
+                                    }
+                                }
+                            } finally {
+                                found.dispose()
                             }
-                        } finally {
-                            found.dispose()
                         }
                     }
                 }

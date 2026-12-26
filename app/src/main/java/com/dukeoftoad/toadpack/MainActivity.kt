@@ -28,6 +28,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,6 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -57,13 +61,7 @@ data class Guide(
 )
 
 internal fun filterGuides(guides: List<Guide>, query: String): List<Int> {
-    val normalized = query.trim()
-    if (normalized.isEmpty()) return guides.indices.toList()
-    return guides.indices.filter { i ->
-        guides[i].title.contains(normalized, ignoreCase = true) ||
-            guides[i].steps.any { it.contains(normalized, ignoreCase = true) } ||
-            guides[i].source.contains(normalized, ignoreCase = true)
-    }
+    return searchGuides(guides, query).map(GuideSearchHit::guideIndex)
 }
 
 internal fun normalizedEmergencyNumber(input: String): String? {
@@ -124,16 +122,6 @@ private fun App() {
     val guides = remember { loadGuides(context) }
     var screen by rememberSaveable { mutableStateOf("home") }
     val stateHolder = rememberSaveableStateHolder()
-    val screenTitle = when (screen) {
-        "library" -> "Library"
-        "tools" -> "Tools"
-        "maps" -> "Offline maps"
-        "ai" -> "Offline answers"
-        "share" -> "Pack sharing"
-        "nearby" -> "Nearby chat"
-        "notifications" -> "Notification settings"
-        else -> screen.toIntOrNull()?.let { guides.getOrNull(it)?.title } ?: "toadPACK"
-    }
     BackHandler(screen != "home") { screen = "home" }
 
     Scaffold(
@@ -142,15 +130,10 @@ private fun App() {
             if (screen != "home") {
                 Surface(color = colors.surface, tonalElevation = 2.dp) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { screen = "home" }) { Text("←  Home") }
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(screenTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("toadPACK  •  Offline emergency field kit", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        }
                     }
                 }
             }
@@ -179,7 +162,9 @@ private fun App() {
                     "share" -> SharingScreen()
                     "nearby" -> NearbyChatScreen()
                     "notifications" -> NotificationSettingsScreen()
-                    else -> target.toIntOrNull()?.let(guides::getOrNull)?.let { GuideScreen(it) }
+                    else -> target.substringBefore('@').toIntOrNull()?.let(guides::getOrNull)?.let { guide ->
+                        GuideScreen(guide, target.substringAfter('@', "").toIntOrNull())
+                    }
                         ?: StatusBanner("This screen is unavailable. Return home and try again.", isError = true)
                 }
             }
@@ -285,6 +270,7 @@ private val tiles = listOf(
 private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
+    var searchScope by rememberSaveable { mutableStateOf(GuideSearchScope.ALL) }
     val emergencyPrefs = remember { context.getSharedPreferences("emergency", Context.MODE_PRIVATE) }
     var emergencyNumber by rememberSaveable {
         mutableStateOf(emergencyPrefs.getString("number", "112").orEmpty())
@@ -307,7 +293,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         previousSos = sos
     }
 
-    val shown = filterGuides(guides, query)
+    val shown = searchGuides(guides, query, searchScope)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -406,7 +392,29 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Search guides") },
-                placeholder = { Text("e.g. choking, burns, bleeding") }
+                placeholder = { Text("e.g. choking, burns, bleeding") },
+                trailingIcon = {
+                    if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+                }
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                GuideSearchScope.values().forEach { scope ->
+                    FilterChip(
+                        selected = searchScope == scope,
+                        onClick = { searchScope = scope },
+                        label = { Text(scope.name.lowercase().replaceFirstChar(Char::uppercase), maxLines = 1) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        item {
+            Text(
+                if (query.isBlank()) "${shown.size} guides" else "${shown.size} results",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant
             )
         }
         if (guides.isEmpty()) {
@@ -414,9 +422,13 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         } else if (shown.isEmpty()) {
             item { Text("No guides match that search. Try a shorter or different word.", color = colors.onSurfaceVariant) }
         } else {
-            items(shown) { index ->
+            items(shown, key = { it.guideIndex }) { hit ->
+                val guide = guides[hit.guideIndex]
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(index.toString()) },
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        val route = hit.matchingStepIndex?.let { "${hit.guideIndex}@$it" } ?: hit.guideIndex.toString()
+                        onOpen(route)
+                    },
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
@@ -424,10 +436,31 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(guides[index].title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Step-by-step guidance • Source included", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            Text(
+                                highlightedText(guide.title, hit.highlightTerms),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (query.isNotBlank()) {
+                                Text(
+                                    highlightedText(
+                                        hit.snippet,
+                                        hit.highlightTerms,
+                                        "${hit.matchedField.name.lowercase().replaceFirstChar(Char::uppercase)}: "
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            } else {
+                                Text("Step-by-step guidance • Source included", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
                         }
-                        Text("Open  →", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (hit.matchingStepIndex != null) "Step ${hit.matchingStepIndex + 1}  →" else "Open  →",
+                            color = colors.primary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
@@ -435,11 +468,31 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     }
 }
 
+private fun highlightedText(text: String, terms: Set<String>, prefix: String = ""): AnnotatedString = buildAnnotatedString {
+    append(prefix)
+    append(text)
+    val matches = terms.flatMap { term ->
+        Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(term)}(?![\\p{L}\\p{N}])").findAll(text).toList()
+    }.distinctBy { it.range }.sortedBy { it.range.first }
+    matches.forEach { match ->
+        addStyle(
+            SpanStyle(background = colors.primary.copy(alpha = 0.24f)),
+            prefix.length + match.range.first,
+            prefix.length + match.range.last + 1
+        )
+    }
+}
+
 @Composable
-private fun GuideScreen(guide: Guide) {
+private fun GuideScreen(guide: Guide, focusStep: Int? = null) {
     val context = LocalContext.current
     var sourceStatus by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(focusStep) {
+        if (focusStep != null && focusStep in guide.steps.indices) listState.animateScrollToItem(focusStep + 1)
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -449,7 +502,12 @@ private fun GuideScreen(guide: Guide) {
             Text("Follow the steps in order. If the situation is immediately life-threatening, contact local emergency services.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         items(guide.steps.size) { index ->
-            Card(shape = RoundedCornerShape(16.dp)) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (index == focusStep) colors.primary.copy(alpha = 0.12f) else colors.surfaceVariant
+                )
+            ) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.Top,
@@ -463,7 +521,12 @@ private fun GuideScreen(guide: Guide) {
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(guide.steps[index], modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (index == focusStep) {
+                            Text("MATCHING STEP", style = MaterialTheme.typography.labelSmall, color = colors.primary, fontWeight = FontWeight.Bold)
+                        }
+                        Text(guide.steps[index], style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         }
