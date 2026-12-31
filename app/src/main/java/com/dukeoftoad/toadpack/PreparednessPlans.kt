@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -20,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -282,8 +284,8 @@ internal fun PreparednessPlansScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             ScreenHeader(
@@ -324,7 +326,7 @@ internal fun PreparednessPlansScreen(
             items(plans, key = { it.id }) { plan ->
                 val report = evaluatePlanReadiness(plan, guideIds, packSizes, availableMaps, overlaySizes)
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(plan.name.ifBlank { "Untitled plan" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -332,11 +334,21 @@ internal fun PreparednessPlansScreen(
                                     Text(plan.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Text(
-                                if (report.totalReferenced == 0) "No links" else "${report.readyCount}/${report.totalReferenced} ready",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (report.hasMissingItems) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (report.hasMissingItems) MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    if (report.totalReferenced == 0) "NO LINKS"
+                                    else if (report.hasMissingItems) "${report.readyCount}/${report.totalReferenced} MISSING"
+                                    else "${report.readyCount}/${report.totalReferenced} READY",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (report.hasMissingItems) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                         if (report.totalReferenced > 0) {
                             LinearProgressIndicator(

@@ -26,6 +26,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,9 +50,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -106,13 +111,29 @@ private val colors = darkColorScheme(
     onSurfaceVariant = Color(0xFFC8C0B0)
 )
 
+private val toadTypography = Typography(
+    displayMedium = TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+    displaySmall = TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Black),
+    headlineMedium = TextStyle(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
+    headlineSmall = TextStyle(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold),
+    titleLarge = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold),
+    titleMedium = TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontSize = 11.5.sp, lineHeight = 15.5.sp),
+    labelLarge = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ToadNotifications.createChannels(this)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = colors) {
+            MaterialTheme(colorScheme = colors, typography = toadTypography) {
                 Surface(Modifier.fillMaxSize(), color = colors.background) { App() }
             }
         }
@@ -133,24 +154,83 @@ private fun App() {
     val stateHolder = rememberSaveableStateHolder()
     BackHandler(screen != "home") { screen = "home" }
 
+    val topBarTitle = when (screen) {
+        "library" -> "Library"
+        "tools" -> "Tools"
+        "plans" -> "Preparedness plans"
+        "maps" -> "Offline maps"
+        "ai" -> "Offline answers"
+        "share" -> "Pack sharing"
+        "nearby" -> "Nearby chat"
+        "notifications" -> "Notifications"
+        else -> screen.substringBefore('@').toIntOrNull()?.let(guides::getOrNull)?.title ?: "toadPACK"
+    }
+
+    val primaryTabs = remember {
+        listOf(
+            Triple("home", "Home", "⌂"),
+            Triple("library", "Library", "◫"),
+            Triple("maps", "Maps", "⌖"),
+            Triple("ai", "Search", "⌕"),
+            Triple("tools", "Tools", "⚙")
+        )
+    }
+    val isPrimaryTab = primaryTabs.any { it.first == screen }
+
     Scaffold(
         containerColor = colors.background,
         topBar = {
             if (screen != "home") {
                 Surface(color = colors.surface, tonalElevation = 2.dp) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 46.dp)
+                            .padding(horizontal = if (isPrimaryTab) 14.dp else 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { screen = "home" }) { Text("←  Home") }
+                        if (!isPrimaryTab) {
+                            TextButton(onClick = { screen = "home" }) {
+                                Text("← Home", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        Text(
+                            topBarTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp).semantics { heading() }
+                        )
                     }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = colors.surface,
+                tonalElevation = 0.dp,
+                modifier = Modifier.heightIn(max = 68.dp)
+            ) {
+                primaryTabs.forEach { (route, label, glyph) ->
+                    val selected = screen == route || (!isPrimaryTab && route == "home")
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { screen = route },
+                        icon = { Text(glyph, style = MaterialTheme.typography.titleMedium) },
+                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colors.primary,
+                            selectedTextColor = colors.primary,
+                            indicatorColor = colors.primary.copy(alpha = 0.16f),
+                            unselectedIconColor = colors.onSurfaceVariant,
+                            unselectedTextColor = colors.onSurfaceVariant
+                        )
+                    )
                 }
             }
         }
     ) { insets ->
         AnimatedContent(
             targetState = screen,
-            modifier = Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(insets).imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
             transitionSpec = {
                 if (targetState != "home") {
                     (slideInHorizontally(tween(240)) { it / 5 } + fadeIn(tween(240))) togetherWith fadeOut(tween(140))
@@ -207,9 +287,9 @@ internal fun StatusBanner(message: String, isError: Boolean = false, modifier: M
         colors = CardDefaults.cardColors(containerColor = container)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(if (isError) "!" else "•", color = accent, fontWeight = FontWeight.Black)
             Text(message, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
@@ -219,21 +299,19 @@ internal fun StatusBanner(message: String, isError: Boolean = false, modifier: M
 
 @Composable
 internal fun ScreenHeader(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    if (subtitle.isNotBlank()) {
         Text(
-            "TOADPACK  /  FIELD KIT",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() }
         )
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun SectionHeader(title: String, subtitle: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         if (!subtitle.isNullOrBlank()) {
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -245,12 +323,12 @@ internal fun SectionHeader(title: String, subtitle: String? = null) {
 internal fun EmptyStateCard(title: String, message: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -266,29 +344,28 @@ private fun Tile(
     val top by animateColorAsState(accent, tween(220), label = "tileAccent")
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color(0xFF333029)),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent)
     ) {
         Column(
-            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(top, Color(0xFF191815))))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(top, Color(0xFF181714))))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 2)
         }
     }
 }
 
+private data class HomeTileItem(val key: String, val title: String, val hint: String, val accent: Color)
+
 private val tiles = listOf(
-    Triple("library", "Library", "Wikipedia packs and safety references"),
-    Triple("maps", "Offline maps", "Save areas before you travel"),
-    Triple("plans", "Preparedness plans", "Checklists, linked items and readiness"),
-    Triple("tools", "Tools", "Compass, notes and medical card"),
-    Triple("ai", "Offline answers", "Search your downloaded sources"),
-    Triple("nearby", "Nearby chat", "Connect directly to another device"),
-    Triple("share", "Pack sharing", "Transfer ZIM packs over Wi-Fi"),
-    Triple("notifications", "Notifications", "Permission, alert preferences and Android channels")
+    HomeTileItem("plans", "Preparedness plans", "Checklists & readiness", Color(0xFF243025)),
+    HomeTileItem("nearby", "Nearby chat", "Direct peer messaging", Color(0xFF242B36)),
+    HomeTileItem("share", "Pack sharing", "QR Wi-Fi ZIM transfer", Color(0xFF36281F)),
+    HomeTileItem("notifications", "Notifications", "Alerts & Android channels", Color(0xFF302B20))
 )
 
 @Composable
@@ -307,7 +384,32 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     var sos by rememberSaveable { mutableStateOf(false) }
     var sosStatus by rememberSaveable { mutableStateOf("") }
     var dialStatus by rememberSaveable { mutableStateOf("") }
+    var editingEmergencyNumber by rememberSaveable { mutableStateOf(false) }
     var previousSos by remember { mutableStateOf(false) }
+
+    if (editingEmergencyNumber) {
+        AlertDialog(
+            onDismissRequest = { editingEmergencyNumber = false },
+            title = { Text("Emergency number") },
+            text = {
+                OutlinedTextField(
+                    value = emergencyNumber,
+                    onValueChange = { value ->
+                        emergencyNumber = value
+                        emergencyPrefs.edit().putString("number", value).apply()
+                        dialStatus = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Number (default 112)") },
+                    supportingText = { Text("3–15 digits; optional leading +.") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { editingEmergencyNumber = false }) { Text("Done") }
+            }
+        )
+    }
 
     Sos(sos) {
         sos = false
@@ -322,32 +424,61 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         previousSos = sos
     }
 
+    val zimCount = remember {
+        context.getExternalFilesDir(null)?.listFiles().orEmpty()
+            .count { it.isFile && it.name.endsWith(".zim", ignoreCase = true) }
+    }
+    val webPageCount = remember { loadSavedWebPages(context).size }
+
     val shown = searchGuides(guides, query, searchScope, selectedCategory)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("toadPACK", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
-                Text("Your offline emergency field kit", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = colors.surfaceVariant,
+                    modifier = Modifier.clickable { onOpen("library") }
+                ) {
+                    Text(
+                        "${guides.size} guides • $zimCount ZIM • $webPageCount web",
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
             }
         }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF452218))
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("NEED HELP NOW?", style = MaterialTheme.typography.labelLarge, color = Color(0xFFFFC3A8), fontWeight = FontWeight.Bold)
-                    Text("Call emergency services", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Your phone's dialer opens so you can confirm the call.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFFE3D7)
-                    )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("EMERGENCY CALL", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC3A8), fontWeight = FontWeight.Bold)
+                        Text("Opens dialer to confirm", style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE3D7))
+                        TextButton(
+                            onClick = { editingEmergencyNumber = true },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.heightIn(min = 28.dp)
+                        ) {
+                            Text("Edit # (${normalizedEmergencyNumber(emergencyNumber) ?: "112"})", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC3A8))
+                        }
+                    }
                     Button(
                         onClick = {
                             val number = normalizedEmergencyNumber(emergencyNumber)
@@ -361,21 +492,21 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB38F), contentColor = Color(0xFF29140E))
-                    ) { Text("Call ${normalizedEmergencyNumber(emergencyNumber) ?: "number"}") }
+                    ) { Text("Call ${normalizedEmergencyNumber(emergencyNumber) ?: "112"}") }
                 }
             }
         }
         if (dialStatus.isNotBlank()) item { StatusBanner(dialStatus, isError = dialStatus.startsWith("Could not") || dialStatus.startsWith("Enter")) }
         item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(if (sos) "SOS signal is active" else "Torch SOS signal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Morse-code light pattern. Keep toadPACK open.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(if (sos) "SOS signal is active" else "Torch SOS signal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Morse-code light pattern", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     Button(
                         onClick = { sosStatus = ""; sos = !sos },
@@ -388,26 +519,12 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         }
         if (sosStatus.isNotBlank()) item { StatusBanner(sosStatus, isError = true) }
         item {
-            OutlinedTextField(
-                value = emergencyNumber,
-                onValueChange = { value ->
-                    emergencyNumber = value
-                    emergencyPrefs.edit().putString("number", value).apply()
-                    dialStatus = ""
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Emergency number") },
-                supportingText = { Text("Default: 112. Change only if your local emergency service uses another number.") }
-            )
-        }
-        item {
-            SectionHeader("Your essentials", "Maps, knowledge, communication, and practical tools.")
+            SectionHeader("Essentials")
         }
         items(tiles.chunked(2)) { row ->
-            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { (key, title, hint) ->
-                    Tile(title, hint, Modifier.weight(1f).fillMaxHeight()) { onOpen(key) }
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { item ->
+                    Tile(item.title, item.hint, Modifier.weight(1f).fillMaxHeight(), accent = item.accent) { onOpen(item.key) }
                 }
             }
         }
@@ -420,6 +537,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 label = { Text("Search guides") },
                 placeholder = { Text("e.g. choking, burns, bleeding") },
                 trailingIcon = {

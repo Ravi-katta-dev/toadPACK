@@ -151,14 +151,14 @@ internal fun NotificationSettingsScreen() {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ScreenHeader(
             "Notifications",
             "toadPACK manages its channels; Android controls app permission and channel behavior."
         )
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (permissionGranted) "Notifications are allowed" else "Notifications are blocked",
                     style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -183,7 +183,7 @@ internal fun NotificationSettingsScreen() {
             }
         }
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("SOS state alerts", style = MaterialTheme.typography.titleMedium)
@@ -201,7 +201,7 @@ internal fun NotificationSettingsScreen() {
             }
         }
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Offline map downloads", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Android requires an ongoing notification while map downloads run as a foreground service. You can control its visibility and sound in Android's channel settings.",
@@ -218,7 +218,7 @@ internal fun NotificationSettingsScreen() {
         }
 
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Library file downloads", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Knowledge-pack and safety-reference files use Android DownloadManager. Android posts their progress and completion notifications through its own Downloads service; those notices are not controlled by toadPACK's channels.",

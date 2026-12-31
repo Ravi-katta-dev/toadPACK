@@ -15,6 +15,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -260,6 +264,7 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
     val modelPrefs = remember { context.getSharedPreferences("offline_ai", Context.MODE_PRIVATE) }
     var question by rememberSaveable { mutableStateOf("") }
     var sourceFilter by rememberSaveable { mutableStateOf<OfflineSourceType?>(null) }
+    var manageExpanded by rememberSaveable { mutableStateOf(false) }
     val zimCount = remember {
         context.getExternalFilesDir(null)?.listFiles().orEmpty()
             .count { it.isFile && it.extension.equals("zim", ignoreCase = true) }
@@ -333,45 +338,89 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
         onDispose { activeEngine?.close() }
     }
 
+    val runOfflineSearch: () -> Unit = {
+        if (!busy && question.isNotBlank()) {
+            busy = true
+            answer = ""
+            evidence = emptyList()
+            status = "Searching offline guides, safety HTML sources, and packs…"
+            scope.launch {
+                try {
+                    val found = withContext(Dispatchers.IO) {
+                        searchOfflineKnowledge(context, guides, question, sourceFilter)
+                    }
+                    evidence = found
+                    if (found.isEmpty()) {
+                        status = "No matching source found in the guides or downloaded packs. No answer generated."
+                    } else if (isRestrictedModelTopic(question, found.joinToString(" ") { it.title }, found.joinToString(" ") { it.excerpt })) {
+                        status = "Relevant source passages found. For medical and emergency topics, use the cited source directly; generated advice is disabled."
+                    } else {
+                        val activeEngine = engine
+                        if (activeEngine == null) {
+                            status = "Found ${found.size} source passage(s). Add a local model under Manage sources to generate a summary."
+                        } else {
+                            val promptEvidence = found.joinToString("\n\n") { "[${it.title} — ${it.source}]\n${it.excerpt}" }
+                            answer = withContext(Dispatchers.IO) {
+                                activeEngine.createConversation().use { conversation ->
+                                    conversation.sendMessage(
+                                        "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\n\nEvidence:\n$promptEvidence\n\nQuestion: $question"
+                                    ).toString()
+                                }
+                            }
+                            status = "Answer generated on this device from ${found.size} retrieved passage(s)."
+                        }
+                    }
+                } catch (error: Exception) {
+                    status = "Offline search failed: ${error.message}"
+                } finally { busy = false }
+            }
+        }
+    }
+
     LazyColumn(
-        modifier = androidx.compose.ui.Modifier.fillMaxSize().imePadding(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            ScreenHeader("Offline answers", "Search bundled guides and imported knowledge packs; results stay on this device.")
-        }
-        item {
-            OutlinedTextField(
-                value = question,
-                onValueChange = { question = it },
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                label = { Text("Ask a question") },
-                minLines = 2,
-                trailingIcon = {
-                    if (question.isNotEmpty()) TextButton(onClick = {
-                        question = ""
-                        answer = ""
-                        evidence = emptyList()
-                        status = "Ask a question to search bundled guides and imported ZIM packs on this device."
-                    }) { Text("Clear") }
-                }
-            )
-        }
-        item {
             Text(
-                "Searchable now: ${guides.size} guides • $zimCount ZIM pack(s) • $htmlSourceCount HTML safety source(s)",
+                "Searchable: ${guides.size} guides • $zimCount ZIM • $htmlSourceCount web",
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
-            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                    label = { Text("Search offline knowledge") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { runOfflineSearch() }),
+                    trailingIcon = {
+                        if (question.isNotEmpty()) TextButton(onClick = {
+                            question = ""
+                            answer = ""
+                            evidence = emptyList()
+                            status = "Ask a question to search bundled guides and imported ZIM packs on this device."
+                        }) { Text("Clear") }
+                    }
+                )
+                Button(
+                    enabled = !busy && question.isNotBlank(),
+                    onClick = runOfflineSearch
+                ) { Text(if (busy) "…" else "Go") }
+            }
+        }
+        item {
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     FilterChip(
                         selected = sourceFilter == null,
                         onClick = { sourceFilter = null },
-                        label = { Text("All sources", maxLines = 1) }
+                        label = { Text("All", maxLines = 1) }
                     )
                 }
                 items(OfflineSourceType.values()) { type ->
@@ -385,8 +434,8 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
         }
         if (question.isBlank()) {
             item {
-                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("How to boil water?", "Signs of shock", "Flood safety", "Heat stroke", "Frostbite")) { prompt ->
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("Boil water", "Shock", "Flood safety", "Heat stroke", "Frostbite")) { prompt ->
                         SuggestionChip(
                             onClick = { question = prompt },
                             label = { Text(prompt, maxLines = 1) }
@@ -395,69 +444,34 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
                 }
             }
         }
-        item {
-            Button(enabled = !busy && question.isNotBlank(), onClick = {
-                busy = true
-                answer = ""
-                evidence = emptyList()
-                status = "Searching offline guides, safety HTML sources, and packs…"
-                scope.launch {
-                    try {
-                        val found = withContext(Dispatchers.IO) {
-                            searchOfflineKnowledge(context, guides, question, sourceFilter)
-                        }
-                        evidence = found
-                        if (found.isEmpty()) {
-                            status = "No matching source found in the guides or downloaded packs. No answer generated."
-                        } else if (isRestrictedModelTopic(question, found.joinToString(" ") { it.title }, found.joinToString(" ") { it.excerpt })) {
-                            status = "Relevant source passages found. For medical and emergency topics, use the cited source directly; generated advice is disabled."
-                        } else {
-                            val activeEngine = engine
-                            if (activeEngine == null) {
-                                status = "Found ${found.size} source passage(s). Import a compatible local model to generate a concise answer; source excerpts are shown below."
-                            } else {
-                                val promptEvidence = found.joinToString("\n\n") { "[${it.title} — ${it.source}]\n${it.excerpt}" }
-                                answer = withContext(Dispatchers.IO) {
-                                    activeEngine.createConversation().use { conversation ->
-                                        conversation.sendMessage(
-                                            "Answer using only the supplied offline evidence. Cite each factual point with the exact source title and pack or guide name in square brackets. If the evidence does not answer the question, say: The offline sources do not contain this answer. Do not add outside facts. Do not provide medical, first-aid, emergency or urgent safety instructions.\n\nEvidence:\n$promptEvidence\n\nQuestion: $question"
-                                        ).toString()
-                                    }
-                                }
-                                status = "Answer generated on this device from ${found.size} retrieved passage(s)."
-                            }
-                        }
-                    } catch (error: Exception) {
-                        status = "Offline search failed: ${error.message}"
-                    } finally { busy = false }
-                }
-            }, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
-                Text(if (busy) "Searching…" else "Search offline sources")
-            }
-        }
         if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (!busy && evidence.isEmpty() && answer.isBlank()) {
             item {
                 EmptyStateCard(
-                    if (question.isBlank()) "Search offline sources" else "No matching sources",
+                    if (question.isBlank()) "Ready to search" else "No matching sources",
                     status
                 )
             }
         }
         item {
-            ZimPackImportControl { imported ->
-                evidence = emptyList()
-                answer = ""
-                status = "Imported ${imported.file.name}; ${if (imported.hasFullTextIndex) "full-text" else "title-only"} search is available."
+            TextButton(onClick = { manageExpanded = !manageExpanded }) {
+                Text(if (manageExpanded) "Hide sources & model ▴" else "Manage sources & model ▾")
             }
-        }
-        item {
-            OutlinedButton(
-                enabled = !busy,
-                onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-            ) {
-                Text(if (modelPath.isBlank()) "Add optional local answer model" else "Replace local answer model")
+            AnimatedVisibility(visible = manageExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZimPackImportControl { imported ->
+                        evidence = emptyList()
+                        answer = ""
+                        status = "Imported ${imported.file.name}; ${if (imported.hasFullTextIndex) "full-text" else "title-only"} search is available."
+                    }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (modelPath.isBlank()) "Add optional local answer model" else "Replace local answer model")
+                    }
+                }
             }
         }
         if (evidence.isNotEmpty() || status.contains("failed", true) || status.contains("could not", true) ||
@@ -479,7 +493,7 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
             item { SectionHeader("Sources found", "${evidence.size} relevant passage(s)") }
             items(evidence, key = { "${it.source}|${it.title}" }) { item ->
                 Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
-                    Column(androidx.compose.ui.Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(androidx.compose.ui.Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(item.sourceType.label.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
                         Text(item.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         Text(item.source, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
@@ -552,7 +566,7 @@ fun SharingScreen() {
         onDispose { stopLibraryServer(running, serverSocket, currentClient) {} }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.imePadding().verticalScroll(rememberScrollState())) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
         ScreenHeader("Pack sharing", "Transfer downloaded ZIM packs between devices on the same private Wi-Fi network.")
         Text("The QR code contains a temporary private address. Stop sharing when the transfer is complete to revoke access.", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = {

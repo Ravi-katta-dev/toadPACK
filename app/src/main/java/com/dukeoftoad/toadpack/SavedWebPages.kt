@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,11 +143,12 @@ internal fun buildReadableOfflineHtml(
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>$escapedTitle</title>
           <style>
-            body { background:#10100F; color:#F2EBD9; font-family:system-ui,sans-serif; line-height:1.6; padding:16px; margin:0; }
-            h1,h2,h3 { color:#FFB38F; line-height:1.3; }
+            body { background:#10100F; color:#F2EBD9; font-family:system-ui,sans-serif; font-size:14px; line-height:1.55; padding:12px; margin:0; }
+            h1,h2,h3 { color:#FFB38F; line-height:1.25; }
+            h1 { font-size:1.35em; margin-top:4px; }
             a { color:#FF8E5E; text-decoration:underline; }
             pre,code { background:#1C1B18; padding:2px 6px; border-radius:4px; overflow-x:auto; }
-            .tp-meta { background:#1C1B18; border-left:3px solid #FF6A2B; padding:10px 12px; margin-bottom:16px; font-size:0.85rem; color:#C8C0B0; }
+            .tp-meta { background:#1C1B18; border-left:3px solid #FF6A2B; padding:8px 10px; margin-bottom:12px; font-size:0.8rem; color:#C8C0B0; }
           </style>
         </head>
         <body>
@@ -213,7 +215,7 @@ internal fun fetchAndSaveWebPage(context: Context, rawUrl: String, category: Str
     connection.connectTimeout = 15_000
     connection.readTimeout = 15_000
     connection.instanceFollowRedirects = true
-    connection.setRequestProperty("User-Agent", "toadPACK-Android/1.2.0 (offline web page saver)")
+    connection.setRequestProperty("User-Agent", "toadPACK-Android/1.3.0 (offline web page saver)")
     connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
     val rawHtml = try {
         require(connection.responseCode in 200..299) { "Website returned HTTP ${connection.responseCode}." }
@@ -279,6 +281,7 @@ internal fun SavedWebPageReader(page: SavedWebPage, onClose: () -> Unit) {
     val htmlFile = remember(page.id) { File(savedWebPagesDir(context), "${page.id}.html") }
     val html = remember(page.id) { runCatching { htmlFile.readText(Charsets.UTF_8) }.getOrDefault("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var textZoom by remember { mutableIntStateOf(90) }
     BackHandler { onClose() }
 
     DisposableEffect(Unit) {
@@ -292,15 +295,25 @@ internal fun SavedWebPageReader(page: SavedWebPage, onClose: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScreenHeader("Offline web page", "${page.host} • Saved ${page.savedDate}")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onClose) { Text("← Back to Library") }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClose) { Text("← Library") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    textZoom = (textZoom - 10).coerceAtLeast(70)
+                    webView?.settings?.textZoom = textZoom
+                }) { Text("A−") }
+                Text("$textZoom%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    textZoom = (textZoom + 10).coerceAtMost(140)
+                    webView?.settings?.textZoom = textZoom
+                }) { Text("A+") }
+            }
             TextButton(onClick = {
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.sourceUrl)))
                 }
-            }) { Text("Open online ↗") }
+            }) { Text("Online ↗") }
         }
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -310,6 +323,10 @@ internal fun SavedWebPageReader(page: SavedWebPage, onClose: () -> Unit) {
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     settings.domStorageEnabled = false
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.textZoom = textZoom
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
                             WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream("Offline snapshot — network blocked".toByteArray()))

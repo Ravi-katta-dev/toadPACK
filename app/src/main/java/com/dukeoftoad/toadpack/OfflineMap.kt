@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -79,7 +80,7 @@ private fun findPlaces(query: String): List<PlaceResult> {
     return try {
         connection.connectTimeout = 10_000
         connection.readTimeout = 12_000
-        connection.setRequestProperty("User-Agent", "toadPACK-Android/1.2.0 (offline emergency map place search)")
+        connection.setRequestProperty("User-Agent", "toadPACK-Android/1.3.0 (offline emergency map place search)")
         connection.setRequestProperty("Accept", "application/json")
         if (connection.responseCode !in 200..299) error("Place search returned HTTP ${connection.responseCode}")
         val body = connection.inputStream.bufferedReader().use { it.readText() }
@@ -146,6 +147,7 @@ fun OfflineMapScreen() {
     var estimatedSize by remember { mutableLongStateOf(0L) }
     var overlays by remember { mutableStateOf(loadOverlays(context)) }
     var pendingDeleteRegion by remember { mutableStateOf<OfflineRegion?>(null) }
+    var controlsExpanded by rememberSaveable { mutableStateOf(true) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         map?.let { showPosition(context, it, recenter = true) }
         if (!hasLocation(context)) message = "Location permission was not granted."
@@ -380,8 +382,7 @@ fun OfflineMapScreen() {
         )
     }
 
-    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScreenHeader("Offline maps", "Choose an area, check the estimated size, and save map tiles before you go offline.")
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
             value = placeQuery,
             onValueChange = { placeQuery = it },
@@ -403,7 +404,7 @@ fun OfflineMapScreen() {
                             searching = false
                         }
                     }
-                }) { Text(if (searching) "Searching…" else "Search") }
+                }) { Text(if (searching) "…" else "Search") }
             }
         )
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -415,74 +416,84 @@ fun OfflineMapScreen() {
                     placeResults = emptyList()
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(place.name, maxLines = 2) }
+            ) { Text(place.name, maxLines = 1) }
         }
         AndroidView(
-            modifier = Modifier.fillMaxWidth().height(260.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 180.dp),
             factory = { mapView }
         )
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = areaName,
-                onValueChange = { areaName = it.take(60) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Offline area name") }
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (map == null) "Loading map and calculating the visible area…"
-                else "Estimated download: $estimatedTiles tiles • about ${prettyBytes(estimatedSize)}",
-                style = MaterialTheme.typography.bodySmall,
+                if (map == null) "Loading map…"
+                else "~$estimatedTiles tiles • ${prettyBytes(estimatedSize)}",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save() }, enabled = map != null && !searching) {
-                    Text("Download area")
-                }
-                OutlinedButton(onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
                     if (hasLocation(context)) {
                         map?.let { showPosition(context, it, recenter = true) }
                     } else {
                         permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     }
                 }) { Text("Recenter") }
+                TextButton(onClick = { controlsExpanded = !controlsExpanded }) {
+                    Text(if (controlsExpanded) "Hide ▾" else "Controls ▴")
+                }
             }
-            StatusBanner(
-                message,
-                isError = message.startsWith("Could not") || message.startsWith("Download error") ||
-                    message.startsWith("Place search failed") || message.startsWith("This area exceeds") ||
-                    message.startsWith("Estimated")
-            )
-            SectionHeader("Saved areas", "Resume, view, or remove areas stored on this device.")
-            if (regions.isEmpty()) {
-                Text("No saved areas yet. Search for a place, frame the map, name it, then download it.")
-            } else {
-                regions.forEach { region ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(displayName(region), style = MaterialTheme.typography.titleSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = {
-                                    region.definition.bounds?.let { bounds ->
-                                        map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 24))
-                                    }
-                                }) { Text("Show") }
-                                TextButton(onClick = { start(region) }) { Text("Resume / retry") }
-                                TextButton(onClick = { pendingDeleteRegion = region }) { Text("Delete") }
+        }
+        AnimatedVisibility(visible = controlsExpanded) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = areaName,
+                    onValueChange = { areaName = it.take(60) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Offline area name") }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { save() }, enabled = map != null && !searching) {
+                        Text("Download area")
+                    }
+                    TextButton(onClick = { importing = true }) { Text("PMTiles") }
+                }
+                StatusBanner(
+                    message,
+                    isError = message.startsWith("Could not") || message.startsWith("Download error") ||
+                        message.startsWith("Place search failed") || message.startsWith("This area exceeds") ||
+                        message.startsWith("Estimated")
+                )
+                SectionHeader("Saved areas")
+                if (regions.isEmpty()) {
+                    Text("No saved areas yet. Search for a place, frame the map, name it, then download it.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    regions.forEach { region ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(displayName(region), style = MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = {
+                                        region.definition.bounds?.let { bounds ->
+                                            map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 24))
+                                        }
+                                    }) { Text("Show") }
+                                    TextButton(onClick = { start(region) }) { Text("Resume / retry") }
+                                    TextButton(onClick = { pendingDeleteRegion = region }) { Text("Delete") }
+                                }
                             }
                         }
                     }
                 }
+                OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
+                Text(
+                    "Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors; tiles by OpenFreeMap.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
-            Text(
-                "Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors; tiles by OpenFreeMap.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            TextButton(onClick = { importing = true }) { Text("Use an imported PMTiles file") }
         }
     }
 }

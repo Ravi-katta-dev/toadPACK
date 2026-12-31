@@ -614,11 +614,11 @@ fun LibraryScreen(
         }
     }
     val breakdown = remember(files.size, savedPages.size, state.size) { storageBreakdown(context) }
-    LazyColumn(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("Library", "Your offline Wikipedia packs, saved web pages, reading list, and official safety references.") }
+    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { ScreenHeader("Library", "Offline Wikipedia packs, saved web pages, and official safety references.") }
         item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${files.size} ZIM packs • ${savedPages.size} web pages", style = MaterialTheme.typography.titleMedium)
                         Text("ON DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -673,7 +673,7 @@ fun LibraryScreen(
         items(files, key = { it.name }) { file ->
             val flavor = detectZimFlavor(file.name)
             Card(Modifier.fillMaxWidth().clickable { open = file }) {
-                Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(file.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text("${flavor.label} • ${formatTransferBytes(file.length())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1047,6 +1047,7 @@ private fun Reader(
     var searching by remember(activeArchive) { mutableStateOf(false) }
     var searchError by remember(activeArchive) { mutableStateOf<String?>(null) }
     var canGoBack by remember(activeArchive) { mutableStateOf(false) }
+    var textZoom by remember(activeArchive) { mutableIntStateOf(90) }
 
     DisposableEffect(activeArchive) {
         onDispose {
@@ -1080,31 +1081,23 @@ private fun Reader(
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScreenHeader("Offline reader", file.name)
-        OutlinedTextField(
-            query,
-            { query = it },
-            Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text(if (fullText) "Search article text" else "Search titles") },
-            trailingIcon = {
-                if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
-            }
-        )
-        if (activeArchive.hasFulltextIndex()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Full-text index available", style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                query,
+                { query = it },
+                Modifier.weight(1f),
+                singleLine = true,
+                label = { Text(if (fullText) "Search text in ${file.name.take(18)}" else "Search titles") },
+                trailingIcon = {
+                    if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+                }
+            )
+            if (activeArchive.hasFulltextIndex()) {
                 TextButton(onClick = { fullText = !fullText }) {
-                    Text(if (fullText) "Use title search" else "Use full-text search")
+                    Text(if (fullText) "Text" else "Title")
                 }
             }
-        } else {
-            Text(
-                "This pack has no full-text index; title search is available.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (searchError != null) {
@@ -1122,10 +1115,10 @@ private fun Reader(
             )
         }
         if (results.isNotEmpty()) {
-            Text("${results.size} matching articles${if (results.size == 20) " (showing first 20)" else ""}", style = MaterialTheme.typography.labelSmall)
+            Text("${results.size} matching articles${if (results.size == 20) " (first 20)" else ""}", style = MaterialTheme.typography.labelSmall)
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 items(results) { (title, path) ->
                     TextButton(
@@ -1136,12 +1129,23 @@ private fun Reader(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(title, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                        Text(title, modifier = Modifier.fillMaxWidth(), maxLines = 1)
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    textZoom = (textZoom - 10).coerceAtLeast(70)
+                    web?.settings?.textZoom = textZoom
+                }) { Text("A−") }
+                Text("$textZoom%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    textZoom = (textZoom + 10).coerceAtMost(140)
+                    web?.settings?.textZoom = textZoom
+                }) { Text("A+") }
+            }
             TextButton(
                 onClick = {
                     if (currentPath.isNotBlank()) {
@@ -1163,6 +1167,12 @@ private fun Reader(
                     settings.allowContentAccess = false
                     settings.domStorageEnabled = false
                     settings.mediaPlaybackRequiresUserGesture = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.textZoom = textZoom
                     webViewClient = object : WebViewClient() {
                         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
                             canGoBack = view.canGoBack()

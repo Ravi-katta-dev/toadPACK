@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -128,6 +129,7 @@ internal fun PmtilesMapScreen() {
     var activeMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var status by remember { mutableStateOf("") }
     var overlays by remember { mutableStateOf(loadOverlays(context)) }
+    var controlsExpanded by rememberSaveable { mutableStateOf(true) }
     var hasLocationPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -198,21 +200,14 @@ internal fun PmtilesMapScreen() {
         onDispose { manager.removeUpdates(listener) }
     }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            ScreenHeader("Offline map", "View your imported raster region and choose when to center on GPS.")
-            Button(onClick = { pmtilesPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-                Text(if (tilePath == null) "Import raster PMTiles region" else "Replace offline region")
-            }
-            if (!hasLocationPermission) {
-                OutlinedButton(onClick = { locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) {
-                    Text("Enable GPS location")
-                }
-            } else {
-                Text(position?.let { "GPS ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS…")
+            androidx.compose.material3.TextButton(onClick = { controlsExpanded = !controlsExpanded }) {
+                Text(if (controlsExpanded) "Hide controls ▴" else "Show controls ▾")
             }
             OutlinedButton(
                 enabled = position != null && mapStyleReady,
@@ -225,10 +220,27 @@ internal fun PmtilesMapScreen() {
                         )
                     }
                 }
-            ) { Text("Center on location") }
-            if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area. Vector archives need a style with matching source layers.")
-            status.takeIf(String::isNotBlank)?.let { Text(it) }
-            OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
+            ) { Text("Center") }
+        }
+        AnimatedVisibility(visible = controlsExpanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(onClick = { pmtilesPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
+                    Text(if (tilePath == null) "Import raster PMTiles region" else "Replace offline region")
+                }
+                if (!hasLocationPermission) {
+                    OutlinedButton(onClick = { locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) {
+                        Text("Enable GPS location")
+                    }
+                } else {
+                    Text(position?.let { "GPS ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS…")
+                }
+                if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area.")
+                status.takeIf(String::isNotBlank)?.let { Text(it) }
+                OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
+            }
         }
 
         val mapView = remember {

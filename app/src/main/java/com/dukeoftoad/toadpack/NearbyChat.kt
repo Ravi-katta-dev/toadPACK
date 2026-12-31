@@ -156,22 +156,28 @@ fun NearbyChatScreen() {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader("Nearby chat", "Connect directly to another device. Confirm the same verification code on both phones before accepting.")
-        Button(onClick = {
-            if (discovering) {
-                client.stopAdvertising()
-                client.stopDiscovery()
-                client.stopAllEndpoints()
-                discovering = false
-                connectedEndpoint = null
-                pendingEndpoint = null
-                verificationDigits = ""
-                status = "Discovery stopped."
-            } else {
-                permissionLauncher.launch(nearbyPermissions())
-            }
-        }) { Text(if (discovering) "Stop discovery" else "Start nearby discovery") }
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScreenHeader("Nearby chat", "Confirm the same code on both devices before accepting.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = {
+                if (discovering) {
+                    client.stopAdvertising()
+                    client.stopDiscovery()
+                    client.stopAllEndpoints()
+                    discovering = false
+                    connectedEndpoint = null
+                    pendingEndpoint = null
+                    verificationDigits = ""
+                    status = "Discovery stopped."
+                } else {
+                    permissionLauncher.launch(nearbyPermissions())
+                }
+            }, modifier = Modifier.weight(1f)) { Text(if (discovering) "Stop discovery" else "Start discovery") }
+            TextButton(onClick = {
+                messages.clear()
+                historyPrefs.edit().remove("history").apply()
+            }, enabled = messages.isNotEmpty()) { Text("Clear (${messages.size})") }
+        }
         pendingEndpoint?.let { endpoint ->
             Text("Verification code: $verificationDigits")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,13 +193,6 @@ fun NearbyChatScreen() {
             }
         }
         StatusBanner(status, isError = status.contains("failed", true) || status.contains("denied", true) || status.contains("could not", true) || status.contains("disconnected", true))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Saved messages: ${messages.size}")
-            Button(onClick = {
-                messages.clear()
-                historyPrefs.edit().remove("history").apply()
-            }, enabled = messages.isNotEmpty()) { Text("Clear history") }
-        }
         if (messages.isEmpty()) {
             EmptyStateCard("No messages yet", "Connect to a nearby device and send a message. Your conversation history stays on this phone.")
         }

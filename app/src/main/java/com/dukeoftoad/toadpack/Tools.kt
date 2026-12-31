@@ -65,11 +65,11 @@ fun ToolsScreen() {
         if (sos || previousSos) notifySosState(context, sos)
         previousSos = sos
     }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader("Tools", "Quick field tools for orientation, signaling, and responder information.")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScreenHeader("Tools", "Compass, SOS signal, field notes, and responder info.")
         if (sosStatus.isNotBlank()) StatusBanner(sosStatus, isError = true)
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Quick SOS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Flash an SOS pattern using the phone torch. Keep the app open while it runs.")
                 Button(onClick = { sos = !sos }, modifier = Modifier.fillMaxWidth(),
@@ -82,7 +82,7 @@ fun ToolsScreen() {
         SectionHeader("Medical card", "A quick-read summary for responders, stored only on this device.")
         Text("A quick-read summary for responders. Add only information you want visible on this device.")
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(values["Name"].orEmpty().ifBlank { "Medical information" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 val blood = values["Blood group"].orEmpty()
                 if (blood.isNotBlank()) Text("BLOOD GROUP  $blood", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -188,7 +188,7 @@ private fun Compass() {
     val heading = trueHeading ?: magneticHeading
     val direction = heading?.let { listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(it + 22) / 45 % 8] }
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 heading?.let { "$it° ${direction.orEmpty()}" } ?: "Reading…",
                 style = MaterialTheme.typography.displayMedium,
