@@ -32,9 +32,9 @@ internal data class StorageBreakdown(
 internal fun detectZimFlavor(fileName: String, title: String = ""): ZimFlavor {
     val combined = "${fileName.lowercase(Locale.ROOT)} ${title.lowercase(Locale.ROOT)}"
     return when {
-        Regex("(^|[_\\-.\\s])mini([_\\-.\\s]|$)").containsMatchIn(combined) -> ZimFlavor.MINI
-        Regex("(^|[_\\-.\\s])nopic([_\\-.\\s]|$)").containsMatchIn(combined) -> ZimFlavor.NOPIC
-        Regex("(^|[_\\-.\\s])maxi([_\\-.\\s]|$)").containsMatchIn(combined) -> ZimFlavor.MAXI
+        Regex("(^|[^a-z0-9])mini([^a-z0-9]|$)").containsMatchIn(combined) -> ZimFlavor.MINI
+        Regex("(^|[^a-z0-9])nopic([^a-z0-9]|$)").containsMatchIn(combined) -> ZimFlavor.NOPIC
+        Regex("(^|[^a-z0-9])maxi([^a-z0-9]|$)").containsMatchIn(combined) -> ZimFlavor.MAXI
         else -> ZimFlavor.STANDARD
     }
 }

@@ -21,22 +21,20 @@ internal data class GuideSearchHit(
 )
 
 private val emergencySynonymGroups = listOf(
-    setOf("bleeding", "bleed", "hemorrhage", "blood"),
+    setOf("bleeding", "bleed", "hemorrhage"),
     setOf("burn", "burns", "scald", "scalds"),
-    setOf("choke", "choking", "airway", "heimlich"),
-    setOf("cpr", "resuscitation", "aed", "chest"),
-    setOf("fracture", "fractures", "broken", "sprain", "strain", "splint"),
-    setOf("hypothermia", "cold", "freezing", "shivering"),
-    setOf("frostbite", "frostbitten", "frozen"),
-    setOf("heatstroke", "heat", "overheating", "exhaustion", "sunstroke"),
-    setOf("shock", "clammy", "faint", "fainting"),
-    setOf("water", "boil", "purify", "sanitize", "dehydrate", "drink"),
-    setOf("fire", "flame", "smoke", "extinguisher"),
-    setOf("shelter", "tent", "carbon", "monoxide"),
-    setOf("flood", "flooding", "floodwater", "drowning"),
-    setOf("earthquake", "quake", "aftershock", "shaking"),
-    setOf("electric", "electrical", "electrocution", "shock", "power"),
-    setOf("tourniquet", "arterial", "wound")
+    setOf("choke", "choking", "heimlich"),
+    setOf("cpr", "resuscitation"),
+    setOf("fracture", "fractures", "broken", "sprain", "strain"),
+    setOf("hypothermia", "freezing"),
+    setOf("frostbite", "frostbitten"),
+    setOf("heatstroke", "sunstroke", "overheating"),
+    setOf("faint", "fainting"),
+    setOf("purify", "sanitize", "disinfect"),
+    setOf("fire", "flame", "flames"),
+    setOf("flood", "flooding", "floodwater"),
+    setOf("earthquake", "quake", "aftershock"),
+    setOf("electric", "electrical", "electrocution")
 )
 
 private val searchStopWords = setOf(

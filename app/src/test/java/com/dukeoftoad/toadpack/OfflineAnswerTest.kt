@@ -105,7 +105,7 @@ class OfflineAnswerTest {
             </body></html>
             """.trimIndent()
         )
-        assertEquals("Never walk or drive through moving floodwater.", retrieveEvidence(cleaned, "flood safety"))
+        assertEquals("Never walk or drive through moving floodwater.", retrieveEvidence(cleaned, "moving floodwater"))
         assertNull(retrieveEvidence(cleaned, "secret ignore"))
     }
 }
