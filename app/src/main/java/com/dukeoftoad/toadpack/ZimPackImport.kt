@@ -32,7 +32,12 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.UUID
 
-internal data class ZimImportProgress(val copiedBytes: Long, val totalBytes: Long?) {
+internal data class ZimImportProgress(
+    val copiedBytes: Long,
+    val totalBytes: Long?,
+    val bytesPerSec: Double = 0.0,
+    val etaSeconds: Long? = null
+) {
     val fraction: Float?
         get() = totalBytes?.takeIf { it > 0 }?.let { (copiedBytes.toFloat() / it).coerceIn(0f, 1f) }
 }
@@ -79,6 +84,7 @@ internal suspend fun importZimPack(
         var copiedBytes = 0L
         var lastReportBytes = 0L
         var lastReportTime = SystemClock.elapsedRealtime()
+        val tracker = TransferRateTracker()
         val input = resolver.openInputStream(uri) ?: error("Could not open the selected file.")
         input.use { source ->
             temporary.outputStream().buffered().use { destination ->
@@ -90,8 +96,9 @@ internal suspend fun importZimPack(
                     copiedBytes += count
                     val now = SystemClock.elapsedRealtime()
                     if (copiedBytes - lastReportBytes >= 512 * 1024 || now - lastReportTime >= 250) {
+                        val snap = tracker.record("import", copiedBytes, totalBytes, now)
                         withContext(Dispatchers.Main.immediate) {
-                            onProgress(ZimImportProgress(copiedBytes, totalBytes))
+                            onProgress(ZimImportProgress(copiedBytes, totalBytes, snap.unitsPerSec, snap.etaSeconds))
                         }
                         lastReportBytes = copiedBytes
                         lastReportTime = now
@@ -106,21 +113,40 @@ internal suspend fun importZimPack(
         withContext(Dispatchers.Main.immediate) { onProgress(ZimImportProgress(copiedBytes, totalBytes)) }
 
         JNIKiwix(context.applicationContext)
-        val archive = Archive(temporary.absolutePath)
-        val hasFullTextIndex = try {
-            archive.hasFulltextIndex()
-        } finally {
-            archive.dispose()
+        val (promotedFile, hasFullTextIndex) = validateAndPromoteZim(
+            temporary = temporary,
+            directory = directory,
+            desiredName = sanitizeZimFileName(displayName)
+        ) { file ->
+            val archive = Archive(file.absolutePath)
+            try {
+                archive.hasFulltextIndex()
+            } finally {
+                archive.dispose()
+            }
         }
-
-        val file = promoteWithoutReplacing(temporary, directory, sanitizeZimFileName(displayName))
-        ZimPackImportResult(file, hasFullTextIndex)
+        ZimPackImportResult(promotedFile, hasFullTextIndex)
     } finally {
         if (temporary.exists()) temporary.delete()
     }
 }
 
-private fun promoteWithoutReplacing(temporary: File, directory: File, desiredName: String): File {
+internal fun <T> validateAndPromoteZim(
+    temporary: File,
+    directory: File,
+    desiredName: String,
+    validate: (File) -> T
+): Pair<File, T> {
+    try {
+        val metadata = validate(temporary)
+        val promoted = promoteWithoutReplacing(temporary, directory, desiredName)
+        return promoted to metadata
+    } finally {
+        if (temporary.exists()) temporary.delete()
+    }
+}
+
+internal fun promoteWithoutReplacing(temporary: File, directory: File, desiredName: String): File {
     val base = desiredName.removeSuffix(".zim")
     repeat(5) {
         val target = nextZimTarget(directory, desiredName, base)
@@ -183,8 +209,16 @@ internal fun ZimPackImportControl(onImported: (ZimPackImportResult) -> Unit) {
             if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             progress?.let { current ->
-                Text("${formatImportBytes(current.copiedBytes)} copied" +
-                    (current.totalBytes?.let { " of ${formatImportBytes(it)}" } ?: ""))
+                val sizeText = "${formatTransferBytes(current.copiedBytes)} copied" +
+                    (current.totalBytes?.let { " of ${formatTransferBytes(it)}" } ?: "")
+                val speedEta = buildString {
+                    if (current.bytesPerSec > 0.0) append(formatTransferSpeed(current.bytesPerSec))
+                    if (current.totalBytes != null && current.etaSeconds != null) {
+                        if (isNotEmpty()) append(" • ")
+                        append(formatTransferEta(current.etaSeconds))
+                    }
+                }
+                Text(if (speedEta.isNotBlank()) "$sizeText • $speedEta" else sizeText)
             }
         }
         if (status.isNotBlank()) StatusBanner(status, isError = status.startsWith("Import failed"))

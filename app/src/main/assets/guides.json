@@ -1,5 +1,7 @@
 [
   {
+    "id": "water-boiling",
+    "category": "Water & Fire",
     "title": "Make water safe by boiling",
     "steps": [
       "If the water is cloudy, let it settle and filter it through a clean cloth.",
@@ -12,6 +14,8 @@
     "sourceDate": "Reviewed 2026-08-26 (CDC boil-water PSA)"
   },
   {
+    "id": "severe-bleeding",
+    "category": "First aid",
     "title": "Severe bleeding",
     "steps": [
       "Check that the scene is safe. Call emergency services for life-threatening bleeding.",
@@ -27,6 +31,8 @@
     "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
+    "id": "adult-cpr",
+    "category": "First aid",
     "title": "Adult unresponsive and not breathing normally",
     "steps": [
       "Shout for help. Call emergency services and ask someone to bring an AED if one is available.",
@@ -40,6 +46,8 @@
     "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
+    "id": "adult-choking",
+    "category": "First aid",
     "title": "Choking in an adult",
     "steps": [
       "Check whether the person has severe choking: they cannot speak, have a weak or absent cough, change color, altered mental status, or cannot breathe. If they can cough effectively, encourage coughing and keep watching for worsening obstruction.",
@@ -55,6 +63,8 @@
     "sourceDate": "2025 AHA CPR/ECC Guidelines; published 2025-10-22"
   },
   {
+    "id": "burn-first-aid",
+    "category": "First aid",
     "title": "Burn first aid",
     "steps": [
       "Move away from the heat source and stop the burning process.",
@@ -68,6 +78,8 @@
     "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
+    "id": "hypothermia",
+    "category": "Cold & Heat",
     "title": "Suspected hypothermia",
     "steps": [
       "Call emergency services for confusion, loss of coordination, unusual drowsiness, slowed breathing, or loss of consciousness. Hypothermia is an emergency.",
@@ -83,6 +95,8 @@
     "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
+    "id": "outdoor-fire",
+    "category": "Water & Fire",
     "title": "Small outdoor fire safety",
     "steps": [
       "Raise the alarm and call the local emergency number as soon as it is safe. Warn others nearby.",
@@ -97,6 +111,8 @@
     "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
   },
   {
+    "id": "emergency-shelter",
+    "category": "Hazards & Shelter",
     "title": "Emergency shelter and staying warm",
     "steps": [
       "Choose a sturdy, dry shelter away from floodwater, unstable trees, power lines, damaged structures, and other immediate hazards.",
@@ -109,5 +125,130 @@
     "source": "Ready.gov shelter guidance and CDC carbon monoxide safety guidance",
     "sourceUrl": "https://www.cdc.gov/niosh/carbon-monoxide/about/",
     "sourceDate": "Accessed 2026-12-25; page publication/review date not displayed"
+  },
+  {
+    "id": "heat-stroke-exhaustion",
+    "category": "Cold & Heat",
+    "title": "Heat stroke and heat exhaustion",
+    "steps": [
+      "Watch for heat stroke warning signs: confusion, slurred speech, seizures, loss of consciousness, or very high body temperature. Heat stroke is a life-threatening emergency.",
+      "Call emergency services immediately for suspected heat stroke and stay with the person until help arrives.",
+      "Move the person to a cool, shaded area and remove outer or tight clothing.",
+      "Cool the person quickly: soak clothing with cool water, place cold wet cloths on the head, neck, armpits, and groin, fan them to circulate air, or use a cool water bath if available and safe.",
+      "For milder heat exhaustion (heavy sweating, pale clammy skin, dizziness, nausea, cramps) while fully alert, rest in a cool place, sip cool non-alcoholic water or electrolyte drinks, and use cool compresses.",
+      "Do not give fluids to someone who is confused, vomiting, or losing consciousness."
+    ],
+    "source": "US CDC heat-related illness guidance",
+    "sourceUrl": "https://www.cdc.gov/heat-health/about/heat-related-illnesses.html",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "frostbite",
+    "category": "Cold & Heat",
+    "title": "Frostbite first aid",
+    "steps": [
+      "Look for white or grayish-yellow skin, numbness, tingling, or skin that feels unusually firm or waxy, commonly on fingers, toes, nose, ears, or cheeks.",
+      "Move into a warm room or shelter as soon as possible. Check for hypothermia and treat life-threatening cold first.",
+      "Do not walk on frostbitten feet or toes if it can be avoided, as this can increase tissue damage.",
+      "Immerse the affected area in warm (not hot) water comfortable to an unaffected hand, or apply warm damp cloths.",
+      "Do not rub or massage frostbitten areas. Do not use heating pads, fireplaces, or radiators directly because numb skin burns easily.",
+      "Do not thaw frostbitten tissue if there is a risk it could refreeze before reaching medical care."
+    ],
+    "source": "US CDC frostbite guidance",
+    "sourceUrl": "https://www.cdc.gov/winter-weather/prevention/index.html",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "shock-care",
+    "category": "First aid",
+    "title": "Shock recognition and first aid",
+    "steps": [
+      "Watch for signs of shock after severe injury or illness: pale, cool, or clammy skin, rapid weak heartbeat, fast breathing, confusion, dizziness, or unusual thirst.",
+      "Call emergency services immediately; shock is a life-threatening condition.",
+      "Control any obvious cause such as severe external bleeding with firm direct pressure.",
+      "Have the person lie flat on their back. If there is no suspected head, neck, back, or leg injury and it does not cause discomfort, consider slightly elevating the feet.",
+      "Keep the person warm and comfortable using a dry blanket or coat.",
+      "Do not give food or drink. Monitor breathing and responsiveness until emergency responders arrive."
+    ],
+    "source": "American Red Cross shock first aid guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/shock",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "fractures-sprains",
+    "category": "First aid",
+    "title": "Suspected fractures and sprains",
+    "steps": [
+      "Treat serious muscle, bone, or joint injuries as possible fractures. Call emergency services for open fractures, deformed limbs, large-bone injuries, numbness, or signs of shock.",
+      "Do not move or try to straighten a deformed or severely injured limb.",
+      "If safe and necessary to prevent further movement, gently immobilize the area in the position found using padding or a splint without causing extra pain.",
+      "For suspected sprains or strains, rest the injured area and apply a cold pack wrapped in a cloth for brief intervals to reduce swelling and discomfort.",
+      "Check circulation and warmth beyond the injury. If wrapping with a bandage for comfort, make sure it is not too tight.",
+      "Monitor the person for shock and seek professional medical evaluation."
+    ],
+    "source": "American Red Cross muscle, bone, and joint injury guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bone-joint-muscle-injuries",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "recovery-position",
+    "category": "First aid",
+    "title": "Recovery position for breathing unresponsive adult",
+    "steps": [
+      "Use the recovery position only if the person is unresponsive and breathing normally. Do not use it if a spinal, neck, or head injury is suspected unless needed to keep the airway open.",
+      "Kneel beside the person and straighten both legs.",
+      "Place the arm closest to you out to the side, bent at the elbow with palm facing up.",
+      "Bring the far arm across the chest and hold the back of their hand against the cheek closest to you.",
+      "Lift the far knee until the foot is flat on the ground, then gently roll the person toward you onto their side while supporting the head.",
+      "Tilt the head slightly back to keep the airway clear and check breathing continuously until emergency services arrive."
+    ],
+    "source": "American Red Cross / basic life support airway guidance",
+    "sourceUrl": "https://www.redcross.org/take-a-class/resources/learn-first-aid",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "flood-safety",
+    "category": "Hazards & Shelter",
+    "title": "Flood and flash-flood safety",
+    "steps": [
+      "Follow official flood warnings and evacuation orders immediately. Move to higher ground or a higher floor before roads flood.",
+      "Never walk, swim, or drive through floodwater — Turn Around, Don't Drown. Just 6 inches of moving water can knock an adult down, and 1 foot can sweep away a vehicle.",
+      "Avoid bridges over fast-moving water and stay clear of downed power lines, storm drains, and unstable banks.",
+      "If trapped inside a rising building, move to the highest level with exits and ventilation; avoid enclosed attics with no escape.",
+      "After flooding, do not touch wet electrical equipment or drink untreated water. Listen for official boil-water advisories."
+    ],
+    "source": "Ready.gov / FEMA flood safety guidance",
+    "sourceUrl": "https://www.ready.gov/floods",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "earthquake-safety",
+    "category": "Hazards & Shelter",
+    "title": "Earthquake: Drop, Cover, and Hold On",
+    "steps": [
+      "When shaking starts, immediately Drop to your hands and knees, Cover your head and neck with your arms (and get under sturdy furniture if nearby), and Hold On until shaking stops.",
+      "If indoors, stay indoors. Do not run outside during shaking, and stay away from glass, windows, heavy shelves, and exterior walls.",
+      "If outdoors, move to an open area away from buildings, trees, streetlights, and utility wires.",
+      "If driving, pull over safely away from bridges, overpasses, and power lines, set the parking brake, and stay inside the vehicle.",
+      "After shaking stops, expect aftershocks. Check for injuries, turn off gas only if you smell a leak or hear hissing, and avoid damaged structures."
+    ],
+    "source": "Ready.gov / FEMA earthquake safety guidance",
+    "sourceUrl": "https://www.ready.gov/earthquakes",
+    "sourceDate": "Accessed 2026-12-31"
+  },
+  {
+    "id": "electric-shock",
+    "category": "Hazards & Shelter",
+    "title": "Electrical injury and downed power-line safety",
+    "steps": [
+      "Do not touch the person if they are still in contact with a live electrical source. You could become a second casualty.",
+      "Turn off the power source at the breaker or switch if it is safe to reach. For downed outdoor power lines, stay far back and call emergency services immediately.",
+      "Once the area is confirmed safe and power is off, check responsiveness and breathing.",
+      "Call emergency services for any significant electrical shock, burns, confusion, chest pain, or loss of consciousness, even if surface marks look small.",
+      "If the person is unresponsive and not breathing normally, begin CPR immediately. Cover visible burns with a clean dry dressing after confirming breathing."
+    ],
+    "source": "US CDC / Ready.gov electrical safety guidance",
+    "sourceUrl": "https://www.cdc.gov/natural-disasters/psa-toolkit/electrical-safety.html",
+    "sourceDate": "Accessed 2026-12-31"
   }
 ]

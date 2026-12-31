@@ -127,6 +127,7 @@ internal fun PmtilesMapScreen() {
     var mapStyleReady by remember { mutableStateOf(false) }
     var activeMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var status by remember { mutableStateOf("") }
+    var overlays by remember { mutableStateOf(loadOverlays(context)) }
     var hasLocationPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -227,6 +228,7 @@ internal fun PmtilesMapScreen() {
             ) { Text("Center on location") }
             if (tilePath == null) Text("Import an offline raster .pmtiles file to render an area. Vector archives need a style with matching source layers.")
             status.takeIf(String::isNotBlank)?.let { Text(it) }
+            OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
         }
 
         val mapView = remember {
@@ -273,6 +275,7 @@ internal fun PmtilesMapScreen() {
                             PropertyFactory.circleStrokeWidth(2f)
                         )
                         style.addLayer(locationLayer)
+                        applyOverlaysToStyle(style, overlays)
                         mapStyleReady = true
                         val initialTarget = initial?.let { LatLng(it.latitude, it.longitude) }
                             ?: tileCenter?.let { LatLng(it.latitude, it.longitude) }
@@ -283,8 +286,16 @@ internal fun PmtilesMapScreen() {
                             .build()
                     }
                 } else {
-                    map.setStyle("asset://map-style.json") { mapStyleReady = true }
+                    map.setStyle("asset://map-style.json") { style ->
+                        applyOverlaysToStyle(style, overlays)
+                        mapStyleReady = true
+                    }
                 }
+            }
+        }
+        LaunchedEffect(activeMap, overlays, mapStyleReady) {
+            if (mapStyleReady) {
+                activeMap?.style?.let { applyOverlaysToStyle(it, overlays) }
             }
         }
         LaunchedEffect(mapView, position, mapStyleReady) {

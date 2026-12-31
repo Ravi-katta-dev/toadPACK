@@ -59,15 +59,13 @@ jobs:
 
       - name: Set up Gradle and dependency cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.9.3
 
       - name: Validate bundled guide JSON
         run: python3 -m json.tool app/src/main/assets/guides.json >/dev/null
 
       - name: Run Android lint, unit tests, and variant compilation
         run: >-
-          gradle --no-daemon --continue --stacktrace
+          ./gradlew --no-daemon --continue --stacktrace
           :app:lintDebug
           :app:testDebugUnitTest
           :app:assembleDebug

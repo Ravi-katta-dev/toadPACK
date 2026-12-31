@@ -22,14 +22,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -111,7 +115,7 @@ private val disallowedModelTopics = listOf(
     "medication", "diagnosis", "treatment", "injury", "wound", "cpr", "choking",
     "hypothermia", "poison", "overdose", "symptom", "disease", "pain", "health",
     "accident", "rescue", "breathing", "fracture", "stroke", "heart attack", "bleed",
-    "illness", "sick", "wound", "first responder"
+    "illness", "sick", "first responder"
 )
 
 internal fun isRestrictedModelTopic(question: String, sourceTitle: String, sourceText: String): Boolean =
@@ -121,93 +125,131 @@ internal fun isRestrictedModelTopic(question: String, sourceTitle: String, sourc
             sourceText.contains(term, ignoreCase = true)
     }
 
+internal enum class OfflineSourceType(val label: String) {
+    GUIDE("Guide"),
+    ZIM("ZIM pack"),
+    SAFETY_HTML("Safety web")
+}
+
 internal data class OfflineEvidence(
     val title: String,
     val source: String,
     val excerpt: String,
     val zimFileName: String? = null,
-    val articlePath: String? = null
+    val articlePath: String? = null,
+    val sourceType: OfflineSourceType = OfflineSourceType.GUIDE
 )
 
-internal fun searchOfflineKnowledge(context: Context, guides: List<Guide>, question: String): List<OfflineEvidence> {
+internal fun searchOfflineKnowledge(
+    context: Context,
+    guides: List<Guide>,
+    question: String,
+    sourceFilter: OfflineSourceType? = null
+): List<OfflineEvidence> {
     val concepts = searchQueryConcepts(question)
     if (concepts.isEmpty()) return emptyList()
     val results = mutableListOf<Pair<Int, OfflineEvidence>>()
 
-    guides.forEach { guide ->
-        val text = guide.steps.joinToString(" ")
-        val excerpt = retrieveEvidence(text, question)
-        val searchable = "${guide.title} ${guide.source} $text"
-        val score = matchingQueryConceptCount(searchable, concepts)
-        if (excerpt != null && hasRelevantCoverage(searchable, concepts)) {
-            results += (score * 100 + matchingQueryConceptCount(guide.title, concepts) * 15) to
-                OfflineEvidence(guide.title, guide.source, excerpt.take(1800))
-        }
-    }
-
-    JNIKiwix(context.applicationContext)
-    val packs = context.getExternalFilesDir(null)?.listFiles()
-        .orEmpty().filter { it.isFile && it.extension.equals("zim", ignoreCase = true) }
-    packs.forEach { file ->
-        runCatching {
-            val archive = Archive(file.absolutePath)
-            try {
-                if (archive.hasFulltextIndex()) {
-                    val queryObject = Query(question)
-                    val searcher = Searcher(archive)
-                    try {
-                        val search = searcher.search(queryObject)
-                        try {
-                            val found = search.getResults(0, 6)
-                            try {
-                                while (found.hasNext()) {
-                                    val entry = found.next()
-                                    val item = archive.getEntryByPath(entry.path).getItem(true)
-                                    val html = String(item.data.data, Charsets.UTF_8)
-                                    val plain = extractReadableArticleText(html)
-                                    val excerpt = retrieveEvidence(plain, question)
-                                    if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
-                                        val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
-                                        results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
-                                            OfflineEvidence(entry.title, file.name, excerpt.take(1800), file.name, entry.path)
-                                    }
-                                }
-                            } finally { found.dispose() }
-                        } finally { search.dispose() }
-                    } finally {
-                        searcher.dispose()
-                        queryObject.dispose()
-                    }
-                } else {
-                    concepts.take(4).forEach { concept ->
-                        concept.sorted().take(2).forEach { term ->
-                            val found = archive.findByTitle(term.replaceFirstChar { it.uppercase() })
-                            try {
-                                var count = 0
-                                while (found.hasNext() && count++ < 2) {
-                                    val entry = found.next()
-                                    val item = archive.getEntryByPath(entry.path).getItem(true)
-                                    val html = String(item.data.data, Charsets.UTF_8)
-                                    val plain = extractReadableArticleText(html)
-                                    val excerpt = retrieveEvidence(plain, question)
-                                    if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
-                                        val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
-                                        results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
-                                            OfflineEvidence(entry.title, file.name, excerpt.take(1800), file.name, entry.path)
-                                    }
-                                }
-                            } finally {
-                                found.dispose()
-                            }
-                        }
-                    }
-                }
-            } finally {
-                archive.dispose()
+    if (sourceFilter == null || sourceFilter == OfflineSourceType.GUIDE) {
+        guides.forEach { guide ->
+            val text = guide.steps.joinToString(" ")
+            val excerpt = retrieveEvidence(text, question)
+            val searchable = "${guide.title} ${guide.source} $text"
+            val score = matchingQueryConceptCount(searchable, concepts)
+            if (excerpt != null && hasRelevantCoverage(searchable, concepts)) {
+                results += (score * 100 + matchingQueryConceptCount(guide.title, concepts) * 15) to
+                    OfflineEvidence(guide.title, guide.source, excerpt.take(1800), sourceType = OfflineSourceType.GUIDE)
             }
         }
     }
-    return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(8)
+
+    if (sourceFilter == null || sourceFilter == OfflineSourceType.SAFETY_HTML) {
+        val htmlFiles = buildList {
+            addAll(context.getExternalFilesDir("safety-sources")?.listFiles().orEmpty())
+            addAll(File(context.getExternalFilesDir(null), "saved-pages").listFiles().orEmpty())
+        }.filter { it.isFile && (it.extension.equals("html", true) || it.extension.equals("htm", true)) }
+        htmlFiles.forEach { htmlFile ->
+            runCatching {
+                val plain = extractReadableArticleText(htmlFile.readText(Charsets.UTF_8))
+                val excerpt = retrieveEvidence(plain, question)
+                val title = htmlFile.nameWithoutExtension.replace('-', ' ').replaceFirstChar { it.uppercase() }
+                if (excerpt != null && hasRelevantCoverage("$title $excerpt", concepts)) {
+                    val score = matchingQueryConceptCount("$title $excerpt", concepts)
+                    results += (score * 90 + matchingQueryConceptCount(title, concepts) * 12) to
+                        OfflineEvidence(title, htmlFile.name, excerpt.take(1800), sourceType = OfflineSourceType.SAFETY_HTML)
+                }
+            }
+        }
+    }
+
+    if (sourceFilter == null || sourceFilter == OfflineSourceType.ZIM) {
+        JNIKiwix(context.applicationContext)
+        val packs = context.getExternalFilesDir(null)?.listFiles()
+            .orEmpty().filter { it.isFile && it.extension.equals("zim", ignoreCase = true) }
+        packs.forEach { file ->
+            runCatching {
+                val archive = Archive(file.absolutePath)
+                try {
+                    if (archive.hasFulltextIndex()) {
+                        val queryObject = Query(question)
+                        val searcher = Searcher(archive)
+                        try {
+                            val search = searcher.search(queryObject)
+                            try {
+                                val found = search.getResults(0, 6)
+                                try {
+                                    while (found.hasNext()) {
+                                        val entry = found.next()
+                                        val item = archive.getEntryByPath(entry.path).getItem(true)
+                                        val html = String(item.data.data, Charsets.UTF_8)
+                                        val plain = extractReadableArticleText(html)
+                                        val excerpt = retrieveEvidence(plain, question)
+                                        if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
+                                            val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
+                                            results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
+                                                OfflineEvidence(entry.title, file.name, excerpt.take(1800), file.name, entry.path, OfflineSourceType.ZIM)
+                                        }
+                                    }
+                                } finally { found.dispose() }
+                            } finally { search.dispose() }
+                        } finally {
+                            searcher.dispose()
+                            queryObject.dispose()
+                        }
+                    } else {
+                        concepts.take(4).forEach { concept ->
+                            concept.sorted().take(2).forEach { term ->
+                                val variants = listOf(term.replaceFirstChar { it.uppercase() }, term).distinct()
+                                for (variant in variants) {
+                                    val found = archive.findByTitle(variant)
+                                    try {
+                                        var count = 0
+                                        while (found.hasNext() && count++ < 2) {
+                                            val entry = found.next()
+                                            val item = archive.getEntryByPath(entry.path).getItem(true)
+                                            val html = String(item.data.data, Charsets.UTF_8)
+                                            val plain = extractReadableArticleText(html)
+                                            val excerpt = retrieveEvidence(plain, question)
+                                            if (excerpt != null && hasRelevantCoverage("${entry.title} $excerpt", concepts)) {
+                                                val score = matchingQueryConceptCount("${entry.title} $excerpt", concepts)
+                                                results += score * 100 + matchingQueryConceptCount(entry.title, concepts) * 15 to
+                                                    OfflineEvidence(entry.title, file.name, excerpt.take(1800), file.name, entry.path, OfflineSourceType.ZIM)
+                                            }
+                                        }
+                                    } finally {
+                                        found.dispose()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    archive.dispose()
+                }
+            }
+        }
+    }
+    return results.sortedByDescending { it.first }.map { it.second }.distinctBy { it.source + "|" + it.title }.take(10)
 }
 
 @Composable
@@ -217,6 +259,18 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
     val scope = rememberCoroutineScope()
     val modelPrefs = remember { context.getSharedPreferences("offline_ai", Context.MODE_PRIVATE) }
     var question by rememberSaveable { mutableStateOf("") }
+    var sourceFilter by rememberSaveable { mutableStateOf<OfflineSourceType?>(null) }
+    val zimCount = remember {
+        context.getExternalFilesDir(null)?.listFiles().orEmpty()
+            .count { it.isFile && it.extension.equals("zim", ignoreCase = true) }
+    }
+    val htmlSourceCount = remember {
+        val safety = context.getExternalFilesDir("safety-sources")?.listFiles().orEmpty()
+            .count { it.isFile && (it.extension.equals("html", true) || it.extension.equals("htm", true)) }
+        val saved = File(context.getExternalFilesDir(null), "saved-pages").listFiles().orEmpty()
+            .count { it.isFile && it.extension.equals("html", true) }
+        safety + saved
+    }
     var modelPath by rememberSaveable { mutableStateOf(modelPrefs.getString("model_path", "").orEmpty()) }
     var modelVersion by rememberSaveable { mutableIntStateOf(0) }
     var engine by remember { mutableStateOf<Engine?>(null) }
@@ -280,7 +334,7 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
     }
 
     LazyColumn(
-        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        modifier = androidx.compose.ui.Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -305,14 +359,53 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
             )
         }
         item {
+            Text(
+                "Searchable now: ${guides.size} guides • $zimCount ZIM pack(s) • $htmlSourceCount HTML safety source(s)",
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item {
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = sourceFilter == null,
+                        onClick = { sourceFilter = null },
+                        label = { Text("All sources", maxLines = 1) }
+                    )
+                }
+                items(OfflineSourceType.values()) { type ->
+                    FilterChip(
+                        selected = sourceFilter == type,
+                        onClick = { sourceFilter = type },
+                        label = { Text(type.label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+        if (question.isBlank()) {
+            item {
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("How to boil water?", "Signs of shock", "Flood safety", "Heat stroke", "Frostbite")) { prompt ->
+                        SuggestionChip(
+                            onClick = { question = prompt },
+                            label = { Text(prompt, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+        }
+        item {
             Button(enabled = !busy && question.isNotBlank(), onClick = {
                 busy = true
                 answer = ""
                 evidence = emptyList()
-                status = "Searching offline guides and packs…"
+                status = "Searching offline guides, safety HTML sources, and packs…"
                 scope.launch {
                     try {
-                        val found = withContext(Dispatchers.IO) { searchOfflineKnowledge(context, guides, question) }
+                        val found = withContext(Dispatchers.IO) {
+                            searchOfflineKnowledge(context, guides, question, sourceFilter)
+                        }
                         evidence = found
                         if (found.isEmpty()) {
                             status = "No matching source found in the guides or downloaded packs. No answer generated."
@@ -387,6 +480,7 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
             items(evidence, key = { "${it.source}|${it.title}" }) { item ->
                 Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
                     Column(androidx.compose.ui.Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.sourceType.label.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
                         Text(item.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         Text(item.source, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                         Text(item.excerpt, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
@@ -426,6 +520,8 @@ fun SharingScreen() {
     var shareAddress by rememberSaveable { mutableStateOf("") }
     var receiveAddress by rememberSaveable { mutableStateOf("") }
     var receivedPacks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var receiveProgress by remember { mutableStateOf<ZimImportProgress?>(null) }
+    var receivingPackName by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(if (ip == null) "Not on a Wi-Fi network" else "Server stopped") }
     var receiveStatus by remember { mutableStateOf("Scan a sender's QR code or enter its private Wi-Fi address.") }
     val currentClient = remember { AtomicReference<Socket?>(null) }
@@ -456,7 +552,7 @@ fun SharingScreen() {
         onDispose { stopLibraryServer(running, serverSocket, currentClient) {} }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = androidx.compose.ui.Modifier.imePadding().verticalScroll(rememberScrollState())) {
         ScreenHeader("Pack sharing", "Transfer downloaded ZIM packs between devices on the same private Wi-Fi network.")
         Text("The QR code contains a temporary private address. Stop sharing when the transfer is complete to revoke access.", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = {
@@ -524,15 +620,36 @@ fun SharingScreen() {
         if (receivedPacks.isEmpty() && receiveStatus.startsWith("No downloadable")) {
             EmptyStateCard("No packs found", "Check that the sender is sharing and both devices are on the same Wi-Fi network.")
         }
+        receiveProgress?.let { progress ->
+            val fraction = progress.fraction
+            if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            val progressText = buildString {
+                append("Receiving ${receivingPackName.orEmpty()}: ${formatTransferBytes(progress.copiedBytes)}")
+                if (progress.totalBytes != null) append(" of ${formatTransferBytes(progress.totalBytes)}")
+                if (progress.bytesPerSec > 0.0) append(" • ${formatTransferSpeed(progress.bytesPerSec)}")
+                if (progress.totalBytes != null && progress.etaSeconds != null) append(" • ${formatTransferEta(progress.etaSeconds)}")
+            }
+            Text(progressText, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+        }
         receivedPacks.forEach { fileName ->
-            OutlinedButton(onClick = {
+            OutlinedButton(enabled = receivingPackName == null, onClick = {
                 scope.launch {
+                    receivingPackName = fileName
+                    receiveProgress = ZimImportProgress(0L, null)
                     receiveStatus = "Receiving $fileName…"
                     try {
-                        withContext(Dispatchers.IO) { receiveRemotePack(receiveAddress, fileName, context) }
-                        receiveStatus = "Received $fileName. It is now available in Library."
+                        withContext(Dispatchers.IO) {
+                            receiveRemotePack(receiveAddress, fileName, context) { progress ->
+                                receiveProgress = progress
+                            }
+                        }
+                        receiveStatus = "Received and verified $fileName. It is now available in Library."
                     } catch (error: Exception) {
                         receiveStatus = "Receive failed: ${error.message}"
+                    } finally {
+                        receivingPackName = null
+                        receiveProgress = null
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Receive $fileName") }
@@ -572,7 +689,12 @@ private fun listRemotePacks(address: String): List<String> {
     } finally { connection.disconnect() }
 }
 
-private fun receiveRemotePack(address: String, fileName: String, context: Context) {
+private fun receiveRemotePack(
+    address: String,
+    fileName: String,
+    context: Context,
+    onProgress: (ZimImportProgress) -> Unit = {}
+) {
     require(fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.zim", RegexOption.IGNORE_CASE))) {
         "Invalid pack filename."
     }
@@ -586,12 +708,42 @@ private fun receiveRemotePack(address: String, fileName: String, context: Contex
     val destination = File(directory, fileName)
     try {
         require(connection.responseCode == 200) { "Sender returned HTTP ${connection.responseCode}." }
-        val expectedBytes = connection.getHeaderFieldLong("Content-Length", -1L)
-        connection.inputStream.use { input -> temporary.outputStream().buffered().use { output -> input.copyTo(output) } }
+        val expectedBytes = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it > 0L }
+        val mainHandler = Handler(Looper.getMainLooper())
+        val tracker = TransferRateTracker()
+        var copied = 0L
+        var lastReported = 0L
+        connection.inputStream.use { input ->
+            temporary.outputStream().buffered().use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    copied += count
+                    if (copied - lastReported >= 256 * 1024) {
+                        val snap = tracker.record(fileName, copied, expectedBytes, android.os.SystemClock.elapsedRealtime())
+                        val snapshot = ZimImportProgress(copied, expectedBytes, snap.unitsPerSec, snap.etaSeconds)
+                        mainHandler.post { onProgress(snapshot) }
+                        lastReported = copied
+                    }
+                }
+            }
+        }
+        val finalSnap = tracker.record(fileName, copied, expectedBytes, android.os.SystemClock.elapsedRealtime())
+        mainHandler.post { onProgress(ZimImportProgress(copied, expectedBytes, finalSnap.unitsPerSec, finalSnap.etaSeconds)) }
         val receivedBytes = temporary.length()
         require(receivedBytes > 0L) { "The received pack is empty." }
-        require(expectedBytes < 0L || receivedBytes == expectedBytes) {
+        require(expectedBytes == null || receivedBytes == expectedBytes) {
             "The transfer was incomplete. Retry while both devices remain on Wi-Fi."
+        }
+
+        JNIKiwix(context.applicationContext)
+        val archive = Archive(temporary.absolutePath)
+        try {
+            archive.hasFulltextIndex()
+        } finally {
+            archive.dispose()
         }
 
         val backup = File(directory, "$fileName.previous")

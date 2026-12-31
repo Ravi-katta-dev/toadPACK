@@ -94,4 +94,18 @@ class OfflineAnswerTest {
         assertTrue(isRestrictedModelTopic("Summarize this", "First aid handbook", "Other text."))
         assertFalse(isRestrictedModelTopic("What is a satellite?", "Astronomy", "A satellite orbits a planet."))
     }
+
+    @Test
+    fun retrievesEvidenceFromSafetyHtmlContentAfterCleanup() {
+        val cleaned = extractReadableArticleText(
+            """
+            <html><body>
+              <nav>Menu</nav><script>var secret = "ignore";</script>
+              <main><p>Never walk or drive through moving floodwater.</p></main>
+            </body></html>
+            """.trimIndent()
+        )
+        assertEquals("Never walk or drive through moving floodwater.", retrieveEvidence(cleaned, "flood safety"))
+        assertNull(retrieveEvidence(cleaned, "secret ignore"))
+    }
 }

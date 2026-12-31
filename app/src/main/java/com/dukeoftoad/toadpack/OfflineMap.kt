@@ -52,19 +52,23 @@ private fun hasLocation(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("MissingPermission")
-private fun showPosition(context: Context, map: MapLibreMap) {
+private fun showPosition(context: Context, map: MapLibreMap, recenter: Boolean) {
     if (!hasLocation(context)) return
     runCatching {
         val style = map.style ?: return
-        map.locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        if (!map.locationComponent.isLocationComponentActivated) {
+            map.locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        }
         map.locationComponent.isLocationComponentEnabled = true
-        map.locationComponent.cameraMode = CameraMode.TRACKING
-        val manager = context.getSystemService(LocationManager::class.java)
-        val latest = manager.getProviders(true)
-            .mapNotNull { provider -> manager.getLastKnownLocation(provider) }
-            .maxByOrNull { it.time }
-        latest?.let {
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
+        map.locationComponent.cameraMode = CameraMode.NONE
+        if (recenter) {
+            val manager = context.getSystemService(LocationManager::class.java)
+            val latest = manager.getProviders(true)
+                .mapNotNull { provider -> manager.getLastKnownLocation(provider) }
+                .maxByOrNull { it.time }
+            latest?.let {
+                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 12.0))
+            }
         }
     }
 }
@@ -75,7 +79,7 @@ private fun findPlaces(query: String): List<PlaceResult> {
     return try {
         connection.connectTimeout = 10_000
         connection.readTimeout = 12_000
-        connection.setRequestProperty("User-Agent", "toadPACK-Android/0.9 (offline emergency map place search)")
+        connection.setRequestProperty("User-Agent", "toadPACK-Android/1.2.0 (offline emergency map place search)")
         connection.setRequestProperty("Accept", "application/json")
         if (connection.responseCode !in 200..299) error("Place search returned HTTP ${connection.responseCode}")
         val body = connection.inputStream.bufferedReader().use { it.readText() }
@@ -140,8 +144,10 @@ fun OfflineMapScreen() {
     var searching by remember { mutableStateOf(false) }
     var estimatedTiles by remember { mutableLongStateOf(0L) }
     var estimatedSize by remember { mutableLongStateOf(0L) }
+    var overlays by remember { mutableStateOf(loadOverlays(context)) }
+    var pendingDeleteRegion by remember { mutableStateOf<OfflineRegion?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        map?.let { showPosition(context, it) }
+        map?.let { showPosition(context, it, recenter = true) }
         if (!hasLocation(context)) message = "Location permission was not granted."
     }
     val mapView = remember {
@@ -150,8 +156,9 @@ fun OfflineMapScreen() {
             onCreate(null)
             getMapAsync { m ->
                 m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(22.0, 79.0), 4.0))
-                m.setStyle(STYLE) {
+                m.setStyle(STYLE) { style ->
                     map = m
+                    applyOverlaysToStyle(style, overlays)
                     m.addOnCameraIdleListener {
                         val bounds = m.projection.visibleRegion.latLngBounds
                         val minZoom = m.cameraPosition.zoom.toInt().coerceIn(10, 15)
@@ -159,10 +166,13 @@ fun OfflineMapScreen() {
                         estimatedTiles = count
                         estimatedSize = count * ESTIMATED_BYTES_PER_TILE
                     }
-                    showPosition(context, m)
+                    showPosition(context, m, recenter = false)
                 }
             }
         }
+    }
+    LaunchedEffect(map, overlays) {
+        map?.style?.let { applyOverlaysToStyle(it, overlays) }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(mapView, lifecycleOwner) {
@@ -214,6 +224,7 @@ fun OfflineMapScreen() {
         }
     }
     val manager = remember { MapLibre.getInstance(context); OfflineManager.getInstance(context) }
+    val rateTracker = remember { TransferRateTracker() }
 
     fun refresh() = manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
         override fun onList(offlineRegions: Array<OfflineRegion>?) { regions = offlineRegions?.toList().orEmpty() }
@@ -233,19 +244,40 @@ fun OfflineMapScreen() {
                 val size = prettyBytes(status.completedResourceSize)
                 val name = displayName(region)
                 message = if (status.isComplete) {
+                    rateTracker.remove(name)
                     MapDownloadService.notifyCompleted(context, name, size)
                     region.setDownloadState(OfflineRegion.STATE_INACTIVE)
                     refresh()
                     MapDownloadService.reconcile(context)
                     "Saved offline: $size."
                 } else {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val snap = rateTracker.record(
+                        name,
+                        done,
+                        if (status.isRequiredResourceCountPrecise && required > 0L) required else null,
+                        now
+                    )
+                    val rateText = if (snap.unitsPerSec > 0.0) formatResourceSpeed(snap.unitsPerSec) else ""
+                    val etaText = if (status.isRequiredResourceCountPrecise && snap.etaSeconds != null) {
+                        formatTransferEta(snap.etaSeconds)
+                    } else ""
                     MapDownloadService.updateProgress(
-                        context, name, done, required, size, status.isRequiredResourceCountPrecise
+                        context, name, done, required, size, status.isRequiredResourceCountPrecise, rateText, etaText
                     )
                     if (status.isRequiredResourceCountPrecise) {
-                        "Downloading in background: $done of $required resources, $size saved."
+                        buildString {
+                            append("Downloading: $done of $required resources")
+                            if (rateText.isNotBlank()) append(" • $rateText")
+                            if (etaText.isNotBlank()) append(" • $etaText")
+                            append(" • $size saved.")
+                        }
                     } else {
-                        "Downloading in background: $done resources so far; total is still being calculated, $size saved."
+                        buildString {
+                            append("Downloading: $done resources so far (calculating total)")
+                            if (rateText.isNotBlank()) append(" • $rateText")
+                            append(" • $size saved.")
+                        }
                     }
                 }
             }
@@ -319,7 +351,36 @@ fun OfflineMapScreen() {
     LaunchedEffect(Unit) { refresh() }
 
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    pendingDeleteRegion?.let { region ->
+        val regionName = displayName(region)
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRegion = null },
+            title = { Text("Delete offline map area?") },
+            text = { Text("Remove \"$regionName\" from this device? Plans referencing it will keep the reference marked as missing.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    region.setObserver(null)
+                    region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                    MapDownloadService.reconcile(context)
+                    region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+                        override fun onDelete() {
+                            refresh()
+                            message = "Deleted $regionName."
+                        }
+                        override fun onError(error: String) {
+                            message = "Could not delete area: $error"
+                        }
+                    })
+                    pendingDeleteRegion = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteRegion = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ScreenHeader("Offline maps", "Choose an area, check the estimated size, and save map tiles before you go offline.")
         OutlinedTextField(
             value = placeQuery,
@@ -382,8 +443,12 @@ fun OfflineMapScreen() {
                     Text("Download area")
                 }
                 OutlinedButton(onClick = {
-                    permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                }) { Text("My location") }
+                    if (hasLocation(context)) {
+                        map?.let { showPosition(context, it, recenter = true) }
+                    } else {
+                        permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    }
+                }) { Text("Recenter") }
             }
             StatusBanner(
                 message,
@@ -406,25 +471,13 @@ fun OfflineMapScreen() {
                                     }
                                 }) { Text("Show") }
                                 TextButton(onClick = { start(region) }) { Text("Resume / retry") }
-                                TextButton(onClick = {
-                                    region.setObserver(null)
-                                    region.setDownloadState(OfflineRegion.STATE_INACTIVE)
-                                    MapDownloadService.reconcile(context)
-                                    region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
-                                        override fun onDelete() {
-                                            refresh()
-                                            message = "Deleted ${displayName(region)}."
-                                        }
-                                        override fun onError(error: String) {
-                                            message = "Could not delete area: $error"
-                                        }
-                                    })
-                                }) { Text("Delete") }
+                                TextButton(onClick = { pendingDeleteRegion = region }) { Text("Delete") }
                             }
                         }
                     }
                 }
             }
+            OverlayManagerSection(overlays = overlays, onOverlaysChanged = { overlays = it })
             Text(
                 "Place search uses OpenStreetMap Nominatim while online. Map tiles © OpenStreetMap contributors; tiles by OpenFreeMap.",
                 style = MaterialTheme.typography.bodySmall

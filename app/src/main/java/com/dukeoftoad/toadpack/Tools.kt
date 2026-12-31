@@ -22,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -40,12 +42,30 @@ fun ToolsScreen() {
     var sos by remember { mutableStateOf(false) }
     var sosStatus by remember { mutableStateOf("") }
     var previousSos by remember { mutableStateOf(false) }
+    var confirmClearMedical by remember { mutableStateOf(false) }
+    if (confirmClearMedical) {
+        AlertDialog(
+            onDismissRequest = { confirmClearMedical = false },
+            title = { Text("Clear medical card?") },
+            text = { Text("This permanently deletes all saved medical card details from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    prefs.edit().clear().apply()
+                    fields.forEach { values[it] = "" }
+                    confirmClearMedical = false
+                }) { Text("Clear", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearMedical = false }) { Text("Cancel") }
+            }
+        )
+    }
     Sos(sos) { sos = false; sosStatus = "The torch is unavailable. Check that your device has a working flash." }
     LaunchedEffect(sos) {
         if (sos || previousSos) notifySosState(context, sos)
         previousSos = sos
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenHeader("Tools", "Quick field tools for orientation, signaling, and responder information.")
         if (sosStatus.isNotBlank()) StatusBanner(sosStatus, isError = true)
         Card(Modifier.fillMaxWidth()) {
@@ -85,7 +105,14 @@ fun ToolsScreen() {
                 singleLine = field == "Name" || field == "Blood group" || field == "Emergency contact",
                 minLines = if (field == "Allergies" || field == "Medicines") 2 else 1)
         }
+        if (values.values.any { it.isNotBlank() }) {
+            TextButton(onClick = { confirmClearMedical = true }) {
+                Text("Clear medical card", color = MaterialTheme.colorScheme.error)
+            }
+        }
         Text("Stored locally on this device. The medical card is not automatically shared or sent to emergency services.", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        FieldNotesSection()
     }
 }
 
@@ -162,7 +189,14 @@ private fun Compass() {
     val direction = heading?.let { listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(it + 22) / 45 % 8] }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(heading?.let { "$it° ${direction.orEmpty()}" } ?: "Reading…", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            Text(
+                heading?.let { "$it° ${direction.orEmpty()}" } ?: "Reading…",
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics {
+                    contentDescription = heading?.let { "Compass heading $it degrees $direction, ${if (trueHeading != null) "true north" else "magnetic north"}" } ?: "Reading compass heading"
+                }
+            )
             Text(if (trueHeading != null) "TRUE NORTH" else "MAGNETIC NORTH", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text("Hold the phone flat and away from metal. Calibration and nearby magnetic objects can affect accuracy.")
             StatusBanner(locationStatus, isError = locationStatus.contains("permission", true) || locationStatus.contains("unavailable", true))

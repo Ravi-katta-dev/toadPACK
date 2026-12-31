@@ -93,13 +93,20 @@ class MapDownloadService : Service() {
             completed: Long,
             required: Long,
             savedSize: String,
-            requiredIsPrecise: Boolean
+            requiredIsPrecise: Boolean,
+            rateText: String = "",
+            etaText: String = ""
         ) {
             val app = context.applicationContext
             val knownTotal = required > 0L && requiredIsPrecise
             val percent = if (knownTotal) ((completed * 100L) / required).toInt().coerceIn(0, 100) else 0
-            val detail = if (knownTotal) "$completed of $required resources • $savedSize saved"
-                else "$completed resources • $savedSize saved"
+            val detail = buildString {
+                if (knownTotal) append("$completed of $required ($percent%)")
+                else append("$completed resources")
+                if (rateText.isNotBlank()) append(" • $rateText")
+                if (knownTotal && etaText.isNotBlank()) append(" • $etaText")
+                append(" • $savedSize saved")
+            }
             val notification = Notification.Builder(app, CHANNEL)
                 .setContentIntent(openAppIntent(app, NOTIFICATION_ID))
                 .setSmallIcon(android.R.drawable.stat_sys_download)

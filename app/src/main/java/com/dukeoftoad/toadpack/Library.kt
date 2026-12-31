@@ -13,11 +13,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
@@ -36,28 +40,64 @@ import java.net.URL
 private const val BASE = "https://zim.local/"
 
 private data class SavedBookmark(val file: String, val path: String, val title: String)
-private data class DownloadInfo(val id: Long, val status: Int, val downloaded: Long, val total: Long)
+private data class DownloadInfo(val id: Long, val status: Int, val reason: Int, val downloaded: Long, val total: Long)
+private data class CatalogEntry(
+    val title: String,
+    val summary: String,
+    val language: String,
+    val sizeBytes: Long?,
+    val downloadUrl: String,
+    val fileName: String
+)
 private data class ZimSearchOutcome(val results: List<Pair<String, String>>, val error: String? = null)
 
-private fun readBookmarks(context: Context): List<SavedBookmark> = context.getSharedPreferences("library", Context.MODE_PRIVATE)
-    .getStringSet("bookmarks", emptySet()).orEmpty().mapNotNull { value ->
+private fun readBookmarks(context: Context): List<SavedBookmark> {
+    val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    val rawJson = prefs.getString("bookmarks_json", null)
+    if (rawJson != null) {
+        return runCatching {
+            val array = org.json.JSONArray(rawJson)
+            List(array.length()) { index ->
+                val obj = array.getJSONObject(index)
+                SavedBookmark(obj.getString("file"), obj.getString("path"), obj.optString("title"))
+            }
+        }.getOrDefault(emptyList())
+    }
+    // One-time migration from legacy pipe-delimited StringSet
+    val legacy = prefs.getStringSet("bookmarks", emptySet()).orEmpty().mapNotNull { value ->
         val parts = value.split("|", limit = 3)
         if (parts.size == 3) SavedBookmark(parts[0], parts[1], parts[2]) else null
     }
+    if (legacy.isNotEmpty()) {
+        writeBookmarks(prefs, legacy)
+        prefs.edit().remove("bookmarks").apply()
+    }
+    return legacy
+}
+
+private fun writeBookmarks(prefs: android.content.SharedPreferences, bookmarks: List<SavedBookmark>) {
+    val array = org.json.JSONArray()
+    bookmarks.forEach { bookmark ->
+        array.put(
+            org.json.JSONObject()
+                .put("file", bookmark.file)
+                .put("path", bookmark.path)
+                .put("title", bookmark.title)
+        )
+    }
+    prefs.edit().putString("bookmarks_json", array.toString()).apply()
+}
 
 private fun saveBookmark(context: Context, bookmark: SavedBookmark) {
     val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
-    val values = prefs.getStringSet("bookmarks", emptySet()).orEmpty().toMutableSet()
-    values.removeAll { it.substringBefore("|") == bookmark.file && it.substringAfter("|").substringBefore("|") == bookmark.path }
-    values += listOf(bookmark.file, bookmark.path, bookmark.title).joinToString("|")
-    prefs.edit().putStringSet("bookmarks", values).apply()
+    val updated = readBookmarks(context).filterNot { it.file == bookmark.file && it.path == bookmark.path } + bookmark
+    writeBookmarks(prefs, updated)
 }
 
 private fun removeBookmark(context: Context, bookmark: SavedBookmark) {
     val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
-    val values = prefs.getStringSet("bookmarks", emptySet()).orEmpty().toMutableSet()
-    values.remove(listOf(bookmark.file, bookmark.path, bookmark.title).joinToString("|"))
-    prefs.edit().putStringSet("bookmarks", values).apply()
+    val updated = readBookmarks(context).filterNot { it.file == bookmark.file && it.path == bookmark.path }
+    writeBookmarks(prefs, updated)
 }
 
 private fun downloadInfoSnapshot(context: Context): Map<String, DownloadInfo> = buildMap {
@@ -68,6 +108,7 @@ private fun downloadInfoSnapshot(context: Context): Map<String, DownloadInfo> = 
             put(title, DownloadInfo(
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
                 c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
                 c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
             ))
@@ -75,19 +116,247 @@ private fun downloadInfoSnapshot(context: Context): Map<String, DownloadInfo> = 
     }
 }
 
-private data class SafetySource(val title: String, val publisher: String, val url: String, val fileName: String, val mimeType: String)
+private data class SafetySource(
+    val title: String,
+    val publisher: String,
+    val category: String,
+    val summary: String,
+    val url: String,
+    val fileName: String,
+    val mimeType: String
+)
 
 private val safetySources = listOf(
-    SafetySource("Campfire safety", "National Fire Protection Association", "https://www.nfpa.org/-/media/project/storefront/catalog/files/safety-tip-sheets/campingfiresafetytips.pdf?rev=336561416e104186a41a40b07cdc7b8d", "nfpa-campfire-safety.pdf", "application/pdf"),
-    SafetySource("Emergency preparedness and severe weather", "Ready.gov / FEMA", "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf", "readygov-emergency-preparedness.pdf", "application/pdf"),
-    SafetySource("Power outage and carbon monoxide safety", "US Centers for Disease Control and Prevention", "https://www.cdc.gov/natural-disasters/response/what-to-do-protect-yourself-during-a-power-outage.html", "cdc-power-outage-safety.html", "text/html")
+    SafetySource(
+        "Campfire safety",
+        "National Fire Protection Association",
+        "Fire & Shelter",
+        "Tip sheet covering safe campfire placement, extinguishing, and burn prevention.",
+        "https://www.nfpa.org/-/media/project/storefront/catalog/files/safety-tip-sheets/campingfiresafetytips.pdf?rev=336561416e104186a41a40b07cdc7b8d",
+        "nfpa-campfire-safety.pdf",
+        "application/pdf"
+    ),
+    SafetySource(
+        "Emergency preparedness (Are You Ready?)",
+        "Ready.gov / FEMA",
+        "Weather & Hazards",
+        "Comprehensive FEMA citizen preparedness manual for disasters and household planning.",
+        "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf",
+        "readygov-emergency-preparedness.pdf",
+        "application/pdf"
+    ),
+    SafetySource(
+        "Power outage & carbon monoxide safety",
+        "US Centers for Disease Control and Prevention",
+        "Water & Utilities",
+        "Preventing CO poisoning, keeping food safe, and handling generators during outages.",
+        "https://www.cdc.gov/natural-disasters/response/what-to-do-protect-yourself-during-a-power-outage.html",
+        "cdc-power-outage-safety.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Boil-water advisory & disinfection",
+        "US Centers for Disease Control and Prevention",
+        "Water & Utilities",
+        "How to make drinking water safe during advisories, contamination, or outages.",
+        "https://www.cdc.gov/natural-disasters/psa-toolkit/boil-water-advisory.html",
+        "cdc-boil-water-advisory.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Heat-related illnesses guide",
+        "US Centers for Disease Control and Prevention",
+        "First aid",
+        "Recognizing and responding to heat stroke, heat exhaustion, cramps, and dehydration.",
+        "https://www.cdc.gov/heat-health/about/heat-related-illnesses.html",
+        "cdc-heat-related-illnesses.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Winter weather & frostbite prevention",
+        "US Centers for Disease Control and Prevention",
+        "First aid",
+        "Staying warm, preventing hypothermia, and recognizing frostbite warning signs.",
+        "https://www.cdc.gov/winter-weather/prevention/index.html",
+        "cdc-winter-weather-prevention.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Flood safety & preparedness",
+        "Ready.gov / FEMA",
+        "Weather & Hazards",
+        "Evacuation guidance, floodwater hazards, and post-flood recovery basics.",
+        "https://www.ready.gov/floods",
+        "readygov-floods.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Earthquake safety",
+        "Ready.gov / FEMA",
+        "Weather & Hazards",
+        "Drop, Cover, and Hold On steps plus aftershock and building safety.",
+        "https://www.ready.gov/earthquakes",
+        "readygov-earthquakes.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Electrical safety after disasters",
+        "US Centers for Disease Control and Prevention",
+        "Fire & Shelter",
+        "Downed power-line safety, wet equipment hazards, and shock prevention.",
+        "https://www.cdc.gov/natural-disasters/psa-toolkit/electrical-safety.html",
+        "cdc-electrical-safety.html",
+        "text/html"
+    ),
+    SafetySource(
+        "Burn and scald first aid",
+        "NHS",
+        "First aid",
+        "Immediate cooling, dressing guidance, and urgent-care warning signs for burns.",
+        "https://www.nhs.uk/conditions/Burns-and-scalds/",
+        "nhs-burns-and-scalds.html",
+        "text/html"
+    )
 )
 
-private val packs = listOf(
-    "Wikipedia: top 100 (small, good for testing)" to "wikipedia_en_100",
-    "Simple English Wikipedia" to "wikipedia_en_simple_all",
-    "Wikipedia: medicine" to "wikipedia_en_medicine"
+private data class CuratedPack(
+    val group: String,
+    val label: String,
+    val catalogName: String,
+    val preferredFlavor: ZimFlavor = ZimFlavor.STANDARD,
+    val hint: String = ""
 )
+
+private val curatedPacks = listOf(
+    CuratedPack("Field & Medical", "WikiMed (medicine)", "wikipedia_en_medicine", ZimFlavor.MAXI, "Medical & first-aid encyclopedia"),
+    CuratedPack("Field & Medical", "WikiMed Mini", "wikipedia_en_medicine", ZimFlavor.MINI, "Lightweight medical reference"),
+    CuratedPack("Field & Medical", "Appropedia", "appropedia_en_all", ZimFlavor.STANDARD, "Water, shelter, off-grid & survival tech"),
+    CuratedPack("Field & Medical", "iFixit repair guides", "ifixit_en_all", ZimFlavor.STANDARD, "Offline repair & troubleshooting manuals"),
+    CuratedPack("Wikipedia (Real Offline Editions)", "Simple English Wikipedia (Mini)", "wikipedia_en_simple_all", ZimFlavor.MINI, "Intros & infoboxes; compact"),
+    CuratedPack("Wikipedia (Real Offline Editions)", "Simple English Wikipedia (NoPic)", "wikipedia_en_simple_all", ZimFlavor.NOPIC, "Full text, no images"),
+    CuratedPack("Wikipedia (Real Offline Editions)", "Wikipedia (Mini)", "wikipedia_en_all", ZimFlavor.MINI, "Full English Wikipedia intros & infoboxes"),
+    CuratedPack("Wikipedia (Real Offline Editions)", "Wikipedia (NoPic)", "wikipedia_en_all", ZimFlavor.NOPIC, "Full text, no images (large)"),
+    CuratedPack("Wikipedia (Real Offline Editions)", "Wikipedia (Maxi)", "wikipedia_en_all", ZimFlavor.MAXI, "Full text + images (very large)"),
+    CuratedPack("Travel & Reference", "Wikivoyage", "wikivoyage_en_all", ZimFlavor.STANDARD, "Global regions & travel reference"),
+    CuratedPack("Travel & Reference", "Wiktionary", "wiktionary_en_all", ZimFlavor.NOPIC, "Offline English dictionary"),
+    CuratedPack("Testing Only", "Wikipedia: top 100 (100-article test pack)", "wikipedia_en_100", ZimFlavor.STANDARD, "Tiny sample pack for smoke testing only")
+)
+
+private data class ResolvedPack(val url: String, val sizeBytes: Long?, val fileName: String)
+
+private fun latestPack(name: String, preferredFlavor: ZimFlavor = ZimFlavor.STANDARD): ResolvedPack {
+    require(name.matches(Regex("[a-z0-9_]+"))) { "Invalid pack catalogue name." }
+    val connection = URL("https://library.kiwix.org/catalog/v2/entries?name=$name&count=25")
+        .openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 10_000
+    connection.readTimeout = 20_000
+    val links = mutableListOf<Triple<ZimFlavor, Long?, String>>()
+    try {
+        require(connection.responseCode in 200..299) { "Kiwix catalogue returned HTTP ${connection.responseCode}." }
+        connection.inputStream.use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, null)
+            while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "link" &&
+                    parser.getAttributeValue(null, "type") == "application/x-zim"
+                ) {
+                    val href = parser.getAttributeValue(null, "href")?.removeSuffix(".meta4") ?: continue
+                    val parsed = Uri.parse(href)
+                    if (parsed.scheme != "https" || parsed.host.isNullOrBlank()) continue
+                    val fileName = parsed.lastPathSegment.orEmpty()
+                    val size = parser.getAttributeValue(null, "length")?.toLongOrNull()
+                    links += Triple(detectZimFlavor(fileName), size, href)
+                }
+            }
+        }
+    } finally {
+        connection.disconnect()
+    }
+    val preferred = if (preferredFlavor == ZimFlavor.STANDARD) links else links.filter { it.first == preferredFlavor }
+    val pool = preferred.ifEmpty { links }
+    val chosen = pool.minByOrNull { it.second ?: Long.MAX_VALUE } ?: error("Pack not found in catalog")
+    val fileName = Uri.parse(chosen.third).lastPathSegment.orEmpty()
+    return ResolvedPack(chosen.third, chosen.second, fileName)
+}
+
+private fun searchKiwixCatalog(query: String, englishOnly: Boolean): List<CatalogEntry> {
+    val encoded = java.net.URLEncoder.encode(query.trim(), Charsets.UTF_8.name())
+    val langParam = if (englishOnly) "&lang=eng" else ""
+    val connection = URL("https://library.kiwix.org/catalog/v2/entries?q=$encoded$langParam&count=20")
+        .openConnection() as java.net.HttpURLConnection
+    connection.connectTimeout = 10_000
+    connection.readTimeout = 20_000
+    val results = mutableListOf<CatalogEntry>()
+    try {
+        require(connection.responseCode in 200..299) { "Kiwix catalogue returned HTTP ${connection.responseCode}." }
+        connection.inputStream.use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, null)
+            var inEntry = false
+            var currentTag = ""
+            var title = ""
+            var summary = ""
+            var language = ""
+            var bestSize: Long? = null
+            var bestUrl = ""
+            while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                when (parser.eventType) {
+                    XmlPullParser.START_TAG -> {
+                        currentTag = parser.name
+                        if (parser.name == "entry") {
+                            inEntry = true
+                            title = ""
+                            summary = ""
+                            language = ""
+                            bestSize = null
+                            bestUrl = ""
+                        } else if (inEntry && parser.name == "link" &&
+                            parser.getAttributeValue(null, "type") == "application/x-zim"
+                        ) {
+                            val href = parser.getAttributeValue(null, "href")?.removeSuffix(".meta4") ?: continue
+                            val parsed = Uri.parse(href)
+                            if (parsed.scheme == "https" && !parsed.host.isNullOrBlank()) {
+                                val length = parser.getAttributeValue(null, "length")?.toLongOrNull()
+                                if (bestUrl.isEmpty() || (length != null && (bestSize == null || length < bestSize!!))) {
+                                    bestSize = length
+                                    bestUrl = href
+                                }
+                            }
+                        }
+                    }
+                    XmlPullParser.TEXT -> if (inEntry) {
+                        val txt = parser.text.orEmpty()
+                        when (currentTag) {
+                            "title" -> title += txt
+                            "summary" -> summary += txt
+                            "language" -> language += txt
+                        }
+                    }
+                    XmlPullParser.END_TAG -> {
+                        if (parser.name == "entry" && inEntry) {
+                            val fileName = Uri.parse(bestUrl).lastPathSegment.orEmpty()
+                            if (bestUrl.isNotEmpty() && fileName.endsWith(".zim", ignoreCase = true)) {
+                                results += CatalogEntry(
+                                    title = title.trim().ifBlank { fileName },
+                                    summary = summary.trim().take(160),
+                                    language = language.trim(),
+                                    sizeBytes = bestSize,
+                                    downloadUrl = bestUrl,
+                                    fileName = fileName
+                                )
+                            }
+                            inEntry = false
+                        }
+                        currentTag = ""
+                    }
+                }
+            }
+        }
+    } finally {
+        connection.disconnect()
+    }
+    return results
+}
 
 private fun latestUrl(name: String): String {
     require(name.matches(Regex("[a-z0-9_]+"))) { "Invalid pack catalogue name." }
@@ -119,7 +388,7 @@ private fun latestUrl(name: String): String {
     return links.minByOrNull { it.first }?.second ?: error("Pack not found in catalog")
 }
 
-private fun download(context: Context, url: String) {
+private fun download(context: Context, url: String, wifiOnly: Boolean = true) {
     val uri = Uri.parse(url)
     require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Pack downloads must use HTTPS." }
     val file = uri.lastPathSegment.orEmpty()
@@ -131,6 +400,7 @@ private fun download(context: Context, url: String) {
     val request = DownloadManager.Request(uri)
         .setTitle(file)
         .setDescription("Downloading an offline knowledge pack")
+        .setAllowedOverMetered(!wifiOnly)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, null, file)
     context.getSystemService(DownloadManager::class.java).enqueue(request)
@@ -212,10 +482,33 @@ fun LibraryScreen(
     var message by remember { mutableStateOf("") }
     var state by remember { mutableStateOf(emptyMap<String, Int>()) }
     var transferInfo by remember { mutableStateOf(emptyMap<String, DownloadInfo>()) }
+    var transferSnapshots by remember { mutableStateOf(emptyMap<String, TransferSnapshot>()) }
+    val rateTracker = remember { TransferRateTracker() }
+    var pendingDeletePack by remember { mutableStateOf<File?>(null) }
+    var sourceFilterQuery by rememberSaveable { mutableStateOf("") }
+    var sourceCategory by rememberSaveable { mutableStateOf("All") }
+    var catalogQuery by rememberSaveable { mutableStateOf("") }
+    var catalogEnglishOnly by rememberSaveable { mutableStateOf(true) }
+    var catalogSearching by remember { mutableStateOf(false) }
+    var catalogResults by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var catalogError by remember { mutableStateOf("") }
+    val libraryPrefs = remember { context.getSharedPreferences("library", Context.MODE_PRIVATE) }
+    var wifiOnly by rememberSaveable { mutableStateOf(libraryPrefs.getBoolean("wifi_only", true)) }
+    var savedPages by remember { mutableStateOf(loadSavedWebPages(context)) }
+    var openWebPage by remember { mutableStateOf<SavedWebPage?>(null) }
+    var pendingStorageWarning by remember { mutableStateOf<Pair<ResolvedPack, StorageCheck>?>(null) }
+    val retryUrls = remember { mutableStateMapOf<String, String>() }
 
     fun refreshDownloads() = scope.launch {
         val snapshot = withContext(Dispatchers.IO) { downloadInfoSnapshot(context) }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val updatedMetrics = buildMap {
+            snapshot.forEach { (name, info) ->
+                put(name, rateTracker.record(name, info.downloaded, info.total.takeIf { it > 0L }, now))
+            }
+        }
         transferInfo = snapshot
+        transferSnapshots = updatedMetrics
         state = snapshot.mapValues { it.value.status }
     }
 
@@ -235,10 +528,14 @@ fun LibraryScreen(
         while (true) {
             refreshDownloads().join()
             val downloading = state.values.any {
-                it == DownloadManager.STATUS_RUNNING || it == DownloadManager.STATUS_PENDING
+                it == DownloadManager.STATUS_RUNNING || it == DownloadManager.STATUS_PENDING || it == DownloadManager.STATUS_PAUSED
             }
-            delay(if (downloading) 2_000 else 10_000)
+            delay(if (downloading) 1_000 else 10_000)
         }
+    }
+    openWebPage?.let { page ->
+        SavedWebPageReader(page) { openWebPage = null }
+        return
     }
     open?.let { file ->
         BackHandler { open = null; bookmarkPath = null }
@@ -258,16 +555,91 @@ fun LibraryScreen(
         name.endsWith(".zim", ignoreCase = true) && name !in fileNames &&
             info.status != DownloadManager.STATUS_SUCCESSFUL
     }.toList()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("Library", "Your saved knowledge packs, reading list, and trusted safety references.") }
+    pendingDeletePack?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePack = null },
+            title = { Text("Remove offline pack?") },
+            text = { Text("Delete ${target.name} (${formatDownloadBytes(target.length())}) from this device? Plans referencing it will mark it as missing until re-downloaded.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    forget(context, target.name)
+                    message = if (!target.exists() || target.delete()) {
+                        refreshDownloads()
+                        "Removed ${target.name}"
+                    } else {
+                        "Could not remove ${target.name}"
+                    }
+                    pendingDeletePack = null
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePack = null }) { Text("Cancel") }
+            }
+        )
+    }
+    pendingStorageWarning?.let { (resolved, check) ->
+        AlertDialog(
+            onDismissRequest = { pendingStorageWarning = null },
+            title = { Text(if (check.hasEnoughSpace) "Storage will be tight" else "Insufficient free storage") },
+            text = { Text("${check.message}\n\nFile: ${resolved.fileName}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        forget(context, resolved.fileName)
+                        retryUrls[resolved.fileName] = resolved.url
+                        download(context, resolved.url, wifiOnly)
+                        message = "Downloading ${resolved.fileName}."
+                        refreshDownloads()
+                    } catch (e: Exception) {
+                        message = "Could not start download: ${e.message}"
+                    }
+                    pendingStorageWarning = null
+                }) { Text(if (check.hasEnoughSpace) "Download anyway" else "Try anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStorageWarning = null }) { Text("Cancel") }
+            }
+        )
+    }
+    fun enqueueWithStorageCheck(resolved: ResolvedPack) {
+        val check = evaluateStorageForDownload(resolved.sizeBytes, availableStorageBytes(context))
+        if (check.shouldWarn) {
+            pendingStorageWarning = resolved to check
+        } else {
+            forget(context, resolved.fileName)
+            retryUrls[resolved.fileName] = resolved.url
+            download(context, resolved.url, wifiOnly)
+            message = "Downloading ${resolved.fileName}. Check progress above."
+            refreshDownloads()
+        }
+    }
+    val breakdown = remember(files.size, savedPages.size, state.size) { storageBreakdown(context) }
+    LazyColumn(modifier = Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { ScreenHeader("Library", "Your offline Wikipedia packs, saved web pages, reading list, and official safety references.") }
         item {
             Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("${files.size} offline packs", style = MaterialTheme.typography.titleMedium)
-                        Text("${storageBytes / 1_000_000} MB stored", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${files.size} ZIM packs • ${savedPages.size} web pages", style = MaterialTheme.typography.titleMedium)
+                        Text("ON DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Text("ON DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Used: ${formatTransferBytes(breakdown.totalUsedBytes)} (ZIM ${formatTransferBytes(breakdown.zimBytes)}, web ${formatTransferBytes(breakdown.savedPagesBytes)}, safety ${formatTransferBytes(breakdown.safetySourcesBytes)}, overlays ${formatTransferBytes(breakdown.overlaysBytes)})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Available device space: ${formatTransferBytes(breakdown.freeBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Wi-Fi only for ZIM downloads", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = wifiOnly, onCheckedChange = {
+                            wifiOnly = it
+                            libraryPrefs.edit().putBoolean("wifi_only", it).apply()
+                        })
+                    }
                 }
             }
         }
@@ -299,72 +671,136 @@ fun LibraryScreen(
             }
         }
         items(files, key = { it.name }) { file ->
+            val flavor = detectZimFlavor(file.name)
             Card(Modifier.fillMaxWidth().clickable { open = file }) {
-                Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${file.name}\n${file.length() / 1_000_000} MB", modifier = Modifier.weight(1f))
-                    TextButton({
-                        forget(context, file.name)
-                        if (!file.exists() || file.delete()) {
-                            message = "Removed ${file.name}"
-                            refreshDownloads()
-                        } else {
-                            message = "Could not remove ${file.name}"
-                        }
-                    }) { Text("Remove") }
+                Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${flavor.label} • ${formatTransferBytes(file.length())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton({ pendingDeletePack = file }) { Text("Remove") }
                 }
             }
         }
         items(packDownloads, key = { it.second.id }) { (name, info) ->
             val inProgress = info.status == DownloadManager.STATUS_PENDING ||
                 info.status == DownloadManager.STATUS_RUNNING || info.status == DownloadManager.STATUS_PAUSED
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(name, style = MaterialTheme.typography.titleSmall)
-                    Text(downloadStatus(info.status), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (info.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("${formatDownloadBytes(info.downloaded)} of ${formatDownloadBytes(info.total)}",
-                            style = MaterialTheme.typography.labelSmall)
-                    } else {
-                        if (inProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text("${formatDownloadBytes(info.downloaded)} transferred; total size unavailable",
-                            style = MaterialTheme.typography.labelSmall)
+            val failed = info.status == DownloadManager.STATUS_FAILED
+            val savedRetryUrl = retryUrls[name]
+            TransferProgressCard(
+                title = name,
+                statusLabel = downloadStatus(info.status),
+                reasonText = downloadManagerReasonText(info.status, info.reason),
+                snapshot = transferSnapshots[name],
+                inProgress = inProgress,
+                isFailed = failed,
+                onCancel = if (inProgress) {
+                    {
+                        context.getSystemService(DownloadManager::class.java).remove(info.id)
+                        rateTracker.remove(name)
+                        message = "Canceled $name"
+                        refreshDownloads()
                     }
-                    if (inProgress) {
-                        TextButton(onClick = {
-                            context.getSystemService(DownloadManager::class.java).remove(info.id)
-                            message = "Canceled $name"
+                } else null,
+                onRetry = if (failed && savedRetryUrl != null) {
+                    {
+                        try {
+                            forget(context, name)
+                            rateTracker.remove(name)
+                            download(context, savedRetryUrl, wifiOnly)
+                            message = "Retrying $name…"
                             refreshDownloads()
-                        }) { Text("Cancel") }
+                        } catch (e: Exception) {
+                            message = "Could not retry $name: ${e.message}"
+                        }
                     }
-                }
-            }
+                } else null
+            )
         }
         item {
             Spacer(Modifier.height(12.dp))
-            SectionHeader("Safety sources", "Official references you can download once and keep offline.")
+            SavedWebPagesSection(
+                pages = savedPages,
+                onPagesChanged = { savedPages = it },
+                onOpenPage = { openWebPage = it }
+            )
         }
-        items(safetySources) { source ->
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionHeader("Safety sources", "Official references you can download once and keep offline. HTML copies are also searchable in Offline Answers.")
+        }
+        item {
+            OutlinedTextField(
+                value = sourceFilterQuery,
+                onValueChange = { sourceFilterQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Filter safety sources") },
+                trailingIcon = {
+                    if (sourceFilterQuery.isNotEmpty()) TextButton(onClick = { sourceFilterQuery = "" }) { Text("Clear") }
+                }
+            )
+        }
+        item {
+            val sourceCategories = listOf("All") + safetySources.map { it.category }.distinct()
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sourceCategories) { cat ->
+                    FilterChip(
+                        selected = sourceCategory == cat,
+                        onClick = { sourceCategory = cat },
+                        label = { Text(cat, maxLines = 1) }
+                    )
+                }
+            }
+        }
+        val filteredSources = safetySources.filter { source ->
+            val matchesCat = sourceCategory == "All" || source.category == sourceCategory
+            val q = sourceFilterQuery.trim()
+            val matchesQuery = q.isBlank() ||
+                source.title.contains(q, ignoreCase = true) ||
+                source.publisher.contains(q, ignoreCase = true) ||
+                source.summary.contains(q, ignoreCase = true)
+            matchesCat && matchesQuery
+        }
+        items(filteredSources, key = { it.fileName }) { source ->
             val status = state[source.fileName]
             val info = transferInfo[source.fileName]
+            val snap = transferSnapshots[source.fileName]
             val downloaded = status == DownloadManager.STATUS_SUCCESSFUL
             val inProgress = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
+            val typeLabel = if (source.mimeType == "text/html") "HTML • Searchable" else "PDF"
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(source.title, style = MaterialTheme.typography.titleMedium)
-                    Text(source.publisher, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(source.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(typeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(source.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(source.publisher, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(source.summary, style = MaterialTheme.typography.bodySmall)
                     Text(downloadStatus(status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (info != null && info.status != DownloadManager.STATUS_SUCCESSFUL) {
-                        if (info.total > 0) {
-                            LinearProgressIndicator(progress = { (info.downloaded.toFloat() / info.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                            Text("${formatDownloadBytes(info.downloaded)} of ${formatDownloadBytes(info.total)}", style = MaterialTheme.typography.labelSmall)
-                        } else {
-                            if (inProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("${formatDownloadBytes(info.downloaded)} transferred; total size unavailable", style = MaterialTheme.typography.labelSmall)
+                        val reasonText = downloadManagerReasonText(info.status, info.reason)
+                        if (inProgress) {
+                            if (snap?.fraction != null) LinearProgressIndicator(progress = { snap.fraction }, modifier = Modifier.fillMaxWidth())
+                            else LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (snap != null) {
+                                val sizeLabel = if (snap.total != null) {
+                                    "${formatTransferBytes(snap.done)} of ${formatTransferBytes(snap.total)}"
+                                } else "${formatTransferBytes(snap.done)} transferred"
+                                val speedEta = if (snap.stalled) "Stalled" else buildString {
+                                    append(formatTransferSpeed(snap.unitsPerSec))
+                                    if (snap.total != null) append(" • ${formatTransferEta(snap.etaSeconds)}")
+                                }
+                                Text("$sizeLabel • $speedEta", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (reasonText.isNotBlank()) {
+                            Text(
+                                reasonText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (info.status == DownloadManager.STATUS_FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,11 +811,13 @@ fun LibraryScreen(
                                     "Opening ${source.fileName}"
                                 } else if (inProgress && info != null) {
                                     context.getSystemService(DownloadManager::class.java).remove(info.id)
+                                    rateTracker.remove(source.fileName)
                                     "Canceled ${source.fileName}. Choose Download to start it again."
                                 } else {
                                     forget(context, source.fileName)
+                                    rateTracker.remove(source.fileName)
                                     downloadSource(context, source)
-                                    "Downloading ${source.fileName}. Check the notification for progress."
+                                    "Downloading ${source.fileName}. Check progress above."
                                 }
                             } catch (e: Exception) {
                                 "Could not open or download source: ${e.message}"
@@ -393,27 +831,121 @@ fun LibraryScreen(
                 }
             }
         }
-        item { Text("Download a pack (use Wi-Fi for large ones)") }
-        items(packs) { (label, name) ->
-            OutlinedButton({
-                message = "Finding $label…"
-                scope.launch {
-                    message = try {
-                        val url = withContext(Dispatchers.IO) { latestUrl(name) }
-                        val file = url.substringAfterLast('/')
-                        val status = downloads(context)[file]
-                        if (status == DownloadManager.STATUS_SUCCESSFUL || files.any { it.name == file }) "Already added: $file"
-                        else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) "Already downloading: $file"
-                        else {
-                            forget(context, file)
-                            download(context, url)
-                            "Downloading $file. See the notification for progress."
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionHeader("Kiwix ZIM catalog", "Search live Kiwix packs or pick a curated pack (use Wi-Fi for large downloads).")
+        }
+        item {
+            OutlinedTextField(
+                value = catalogQuery,
+                onValueChange = { catalogQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search Kiwix catalog (e.g. medicine, survival)") },
+                trailingIcon = {
+                    TextButton(
+                        enabled = !catalogSearching && catalogQuery.isNotBlank(),
+                        onClick = {
+                            catalogSearching = true
+                            catalogError = ""
+                            catalogResults = emptyList()
+                            scope.launch {
+                                try {
+                                    catalogResults = withContext(Dispatchers.IO) {
+                                        searchKiwixCatalog(catalogQuery, catalogEnglishOnly)
+                                    }
+                                    if (catalogResults.isEmpty()) catalogError = "No matching ZIM packs found."
+                                } catch (e: Exception) {
+                                    catalogError = "Catalog search failed: ${e.message ?: "check internet connection"}"
+                                } finally {
+                                    catalogSearching = false
+                                }
+                            }
                         }
-                    } catch (e: Exception) {
-                        "Could not start download: ${e.message}"
+                    ) { Text(if (catalogSearching) "Searching…" else "Search") }
+                }
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("English packs only", style = MaterialTheme.typography.bodySmall)
+                Switch(checked = catalogEnglishOnly, onCheckedChange = { catalogEnglishOnly = it })
+            }
+        }
+        if (catalogSearching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (catalogError.isNotBlank()) item { StatusBanner(catalogError, isError = catalogError.startsWith("Catalog search failed")) }
+        items(catalogResults, key = { "cat-${it.downloadUrl}" }) { entry ->
+            val installed = files.any { it.name == entry.fileName }
+            val currentStatus = state[entry.fileName]
+            val active = currentStatus == DownloadManager.STATUS_RUNNING ||
+                currentStatus == DownloadManager.STATUS_PENDING || currentStatus == DownloadManager.STATUS_PAUSED
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    val meta = buildString {
+                        if (entry.language.isNotBlank()) append(entry.language.uppercase())
+                        val fl = detectZimFlavor(entry.fileName, entry.title)
+                        if (fl != ZimFlavor.STANDARD) {
+                            if (isNotEmpty()) append(" • ")
+                            append(fl.label)
+                        }
+                        if (entry.sizeBytes != null) {
+                            if (isNotEmpty()) append(" • ")
+                            append(formatTransferBytes(entry.sizeBytes))
+                        }
+                    }
+                    if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (entry.summary.isNotBlank()) Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    OutlinedButton(
+                        enabled = !installed && !active,
+                        onClick = {
+                            try {
+                                enqueueWithStorageCheck(ResolvedPack(entry.downloadUrl, entry.sizeBytes, entry.fileName))
+                            } catch (e: Exception) {
+                                message = "Could not start download: ${e.message}"
+                            }
+                        }
+                    ) {
+                        Text(when {
+                            installed -> "Already in Library"
+                            active -> "Downloading…"
+                            else -> "Download"
+                        })
                     }
                 }
-            }, Modifier.fillMaxWidth()) { Text(label) }
+            }
+        }
+        curatedPacks.groupBy { it.group }.forEach { (groupName, groupPacks) ->
+            item {
+                Text(groupName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+            items(groupPacks, key = { "curated-${it.catalogName}-${it.preferredFlavor.name}" }) { pack ->
+                OutlinedButton({
+                    message = "Finding ${pack.label}…"
+                    scope.launch {
+                        try {
+                            val resolved = withContext(Dispatchers.IO) { latestPack(pack.catalogName, pack.preferredFlavor) }
+                            val status = downloads(context)[resolved.fileName]
+                            if (status == DownloadManager.STATUS_SUCCESSFUL || files.any { it.name == resolved.fileName }) {
+                                message = "Already added: ${resolved.fileName}"
+                            } else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) {
+                                message = "Already downloading: ${resolved.fileName}"
+                            } else {
+                                enqueueWithStorageCheck(resolved)
+                            }
+                        } catch (e: Exception) {
+                            message = "Could not start download: ${e.message}"
+                        }
+                    }
+                }, Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(pack.label, fontWeight = FontWeight.SemiBold)
+                        if (pack.hint.isNotBlank()) {
+                            Text(pack.hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
         if (message.isNotBlank()) item { StatusBanner(message, isError = message.startsWith("Could not") || message.startsWith("The offline pack")) }
     }
@@ -448,16 +980,21 @@ private fun searchZimArchive(archive: Archive, query: String, fullText: Boolean)
                 queryObject.dispose()
             }
         } else {
-            val found = archive.findByTitle(query.replaceFirstChar { it.uppercase() })
-            try {
-                buildList {
-                    while (size < 20 && found.hasNext()) {
-                        val entry = found.next()
-                        add(entry.title to entry.path)
+            val candidates = listOf(query, query.replaceFirstChar { it.uppercase() }, query.lowercase()).distinct()
+            val seen = mutableSetOf<String>()
+            buildList {
+                for (candidate in candidates) {
+                    val found = archive.findByTitle(candidate)
+                    try {
+                        while (size < 20 && found.hasNext()) {
+                            val entry = found.next()
+                            if (seen.add(entry.path)) add(entry.title to entry.path)
+                        }
+                    } finally {
+                        found.dispose()
                     }
+                    if (size >= 20) break
                 }
-            } finally {
-                found.dispose()
             }
         }
     }

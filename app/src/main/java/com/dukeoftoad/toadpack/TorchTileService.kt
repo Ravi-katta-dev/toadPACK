@@ -62,7 +62,7 @@ class TorchTileService : TileService() {
         }
         val actualOn = prefs.getBoolean("actual_on", false)
         runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !actualOn) }
-            .onSuccess { refreshTile(actualOn) }
+            .onSuccess { refreshTile(!actualOn) }
             .onFailure {
                 qsTile?.state = Tile.STATE_UNAVAILABLE
                 qsTile?.updateTile()
