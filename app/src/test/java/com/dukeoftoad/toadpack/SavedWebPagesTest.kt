@@ -9,11 +9,14 @@ class SavedWebPagesTest {
     @Test
     fun acceptsPublicHttpsUrlsOnly() {
         assertTrue(validateWebSaveUrl("https://www.cdc.gov/natural-disasters/index.html").isSuccess)
+        assertTrue(validateWebSaveUrl("https://www.ready.gov/floods?ref=toadpack").isSuccess)
         assertTrue(validateWebSaveUrl("http://www.cdc.gov/").isFailure)
         assertTrue(validateWebSaveUrl("https://localhost/admin").isFailure)
         assertTrue(validateWebSaveUrl("https://127.0.0.1/test").isFailure)
         assertTrue(validateWebSaveUrl("https://192.168.1.10/page").isFailure)
         assertTrue(validateWebSaveUrl("https://10.0.0.5/page").isFailure)
+        assertTrue(validateWebSaveUrl("https://169.254.1.1/meta").isFailure)
+        assertTrue(validateWebSaveUrl("https://[fe80::1]/local").isFailure)
         assertTrue(validateWebSaveUrl("https://user:pass@example.com/").isFailure)
     }
 

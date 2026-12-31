@@ -132,4 +132,13 @@ class GuideSearchTest {
         assertEquals(listOf(0), searchGuides(rich, "", category = "Cold & Heat").map { it.guideIndex })
         assertEquals(listOf(1, 2), searchGuides(rich, "", category = "First aid").map { it.guideIndex })
     }
+
+    @Test
+    fun stemSearchTokenHandlesCommonEnglishSuffixes() {
+        assertEquals("bleed", stemSearchToken("bleeding"))
+        assertEquals("fractur", stemSearchToken("fractures"))
+        assertEquals("burn", stemSearchToken("burn"))
+        assertEquals("treat", stemSearchToken("treated"))
+        assertEquals("water", stemSearchToken("water"))
+    }
 }

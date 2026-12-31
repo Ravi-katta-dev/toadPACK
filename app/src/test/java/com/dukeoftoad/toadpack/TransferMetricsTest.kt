@@ -65,4 +65,20 @@ class TransferMetricsTest {
         assertEquals("Server returned HTTP 404", downloadManagerReasonText(16, 404))
         assertEquals("", downloadManagerReasonText(2, 0))
     }
+
+    @Test
+    fun resetsTrackerStateWhenCounterRestartsOrRemoved() {
+        val tracker = TransferRateTracker(alpha = 0.5)
+        tracker.record("a", done = 5_000L, total = 10_000L, nowMillis = 1_000L)
+        tracker.record("a", done = 7_000L, total = 10_000L, nowMillis = 2_000L)
+        val reset = tracker.record("a", done = 100L, total = 10_000L, nowMillis = 3_000L)
+        assertEquals(0.0, reset.unitsPerSec, 0.01)
+        assertNull(reset.etaSeconds)
+
+        tracker.remove("a")
+        val afterRemove = tracker.record("a", done = 500L, total = null, nowMillis = 4_000L)
+        assertEquals(0.0, afterRemove.unitsPerSec, 0.01)
+        assertNull(afterRemove.fraction)
+        assertNull(afterRemove.etaSeconds)
+    }
 }

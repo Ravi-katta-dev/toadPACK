@@ -35,5 +35,16 @@ class OfflineStorageTest {
         val unknown = evaluateStorageForDownload(null, 500_000_000L)
         assertTrue(unknown.hasEnoughSpace)
         assertFalse(unknown.shouldWarn)
+
+        val exactFit = evaluateStorageForDownload(pack, pack)
+        assertTrue(exactFit.hasEnoughSpace)
+        assertTrue(exactFit.shouldWarn)
+
+        val exactMargin = evaluateStorageForDownload(pack, 1_200_000_000L)
+        assertTrue(exactMargin.hasEnoughSpace)
+        assertFalse(exactMargin.shouldWarn)
+
+        val zeroFree = evaluateStorageForDownload(null, 0L)
+        assertFalse(zeroFree.hasEnoughSpace)
     }
 }
