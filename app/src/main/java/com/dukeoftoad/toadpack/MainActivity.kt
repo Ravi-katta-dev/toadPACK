@@ -151,8 +151,24 @@ private fun App() {
     var screen by rememberSaveable { mutableStateOf("home") }
     var pendingReaderFile by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReaderPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var sos by rememberSaveable { mutableStateOf(false) }
+    var sosStatus by rememberSaveable { mutableStateOf("") }
+    var previousSos by remember { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
     BackHandler(screen != "home") { screen = "home" }
+
+    Sos(sos) {
+        sos = false
+        sosStatus = "The torch is unavailable. Check that your device has a working flash."
+    }
+    LaunchedEffect(sos) {
+        if (sos || previousSos) {
+            if (!notifySosState(context, sos)) {
+                sosStatus = "SOS is working, but its notification was not posted. Check Notifications in toadPACK settings."
+            }
+        }
+        previousSos = sos
+    }
 
     val topBarTitle = when (screen) {
         "library" -> "Library"
@@ -168,11 +184,11 @@ private fun App() {
 
     val primaryTabs = remember {
         listOf(
-            Triple("home", "Home", "⌂"),
-            Triple("library", "Library", "◫"),
-            Triple("maps", "Maps", "⌖"),
-            Triple("ai", "Search", "⌕"),
-            Triple("tools", "Tools", "⚙")
+            "home" to "Home",
+            "library" to "Library",
+            "maps" to "Maps",
+            "ai" to "Search",
+            "tools" to "Tools"
         )
     }
     val isPrimaryTab = primaryTabs.any { it.first == screen }
@@ -204,26 +220,56 @@ private fun App() {
             }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = colors.surface,
-                tonalElevation = 0.dp,
-                modifier = Modifier.heightIn(max = 68.dp)
-            ) {
-                primaryTabs.forEach { (route, label, glyph) ->
-                    val selected = screen == route || (!isPrimaryTab && route == "home")
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { screen = route },
-                        icon = { Text(glyph, style = MaterialTheme.typography.titleMedium) },
-                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.primary,
-                            selectedTextColor = colors.primary,
-                            indicatorColor = colors.primary.copy(alpha = 0.16f),
-                            unselectedIconColor = colors.onSurfaceVariant,
-                            unselectedTextColor = colors.onSurfaceVariant
+            Column {
+                if (sos) {
+                    Surface(color = Color(0xFF5A1D16)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "● SOS torch pattern active",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFFFD8D0),
+                                fontWeight = FontWeight.Bold
+                            )
+                            TextButton(onClick = { sos = false }) {
+                                Text("Stop SOS", color = Color(0xFFFFB38F), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                NavigationBar(
+                    containerColor = colors.surface,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.heightIn(max = 68.dp)
+                ) {
+                    primaryTabs.forEach { (route, label) ->
+                        val selected = screen == route || (!isPrimaryTab && route == "home")
+                        val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { screen = route },
+                            icon = {
+                                when (route) {
+                                    "home" -> NavHomeIcon(tint)
+                                    "library" -> NavLibraryIcon(tint)
+                                    "maps" -> NavMapIcon(tint)
+                                    "ai" -> NavSearchIcon(tint)
+                                    else -> NavToolsIcon(tint)
+                                }
+                            },
+                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.primary,
+                                selectedTextColor = colors.primary,
+                                indicatorColor = colors.primary.copy(alpha = 0.16f),
+                                unselectedIconColor = colors.onSurfaceVariant,
+                                unselectedTextColor = colors.onSurfaceVariant
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -243,7 +289,16 @@ private fun App() {
         ) { target ->
             stateHolder.SaveableStateProvider(target) {
                 when (target) {
-                    "home" -> Home(guides) { screen = it }
+                    "home" -> Home(
+                        guides = guides,
+                        sos = sos,
+                        sosStatus = sosStatus,
+                        onToggleSos = {
+                            sosStatus = ""
+                            sos = !sos
+                        },
+                        onOpen = { screen = it }
+                    )
                     "library" -> LibraryScreen(
                         initialFileName = pendingReaderFile,
                         initialArticlePath = pendingReaderPath,
@@ -252,7 +307,14 @@ private fun App() {
                             pendingReaderPath = null
                         }
                     )
-                    "tools" -> ToolsScreen()
+                    "tools" -> ToolsScreen(
+                        sos = sos,
+                        sosStatus = sosStatus,
+                        onToggleSos = {
+                            sosStatus = ""
+                            sos = !sos
+                        }
+                    )
                     "plans" -> PreparednessPlansScreen(guides) { guideId ->
                         val idx = guides.indexOfFirst { it.id == guideId }
                         if (idx >= 0) screen = idx.toString()
@@ -369,7 +431,13 @@ private val tiles = listOf(
 )
 
 @Composable
-private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
+private fun Home(
+    guides: List<Guide>,
+    sos: Boolean,
+    sosStatus: String,
+    onToggleSos: () -> Unit,
+    onOpen: (String) -> Unit
+) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var searchScope by rememberSaveable { mutableStateOf(GuideSearchScope.ALL) }
@@ -381,11 +449,11 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
     var emergencyNumber by rememberSaveable {
         mutableStateOf(emergencyPrefs.getString("number", "112").orEmpty())
     }
-    var sos by rememberSaveable { mutableStateOf(false) }
-    var sosStatus by rememberSaveable { mutableStateOf("") }
     var dialStatus by rememberSaveable { mutableStateOf("") }
     var editingEmergencyNumber by rememberSaveable { mutableStateOf(false) }
-    var previousSos by remember { mutableStateOf(false) }
+    var setupDismissed by rememberSaveable {
+        mutableStateOf(emergencyPrefs.getBoolean("setup_dismissed", false))
+    }
 
     if (editingEmergencyNumber) {
         AlertDialog(
@@ -411,24 +479,16 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
         )
     }
 
-    Sos(sos) {
-        sos = false
-        sosStatus = "The torch is unavailable. Check that your device has a working flash."
-    }
-    LaunchedEffect(sos) {
-        if (sos || previousSos) {
-            if (!notifySosState(context, sos)) {
-                sosStatus = "SOS is working, but its notification was not posted. Check Notifications in toadPACK settings."
-            }
-        }
-        previousSos = sos
-    }
-
     val zimCount = remember {
         context.getExternalFilesDir(null)?.listFiles().orEmpty()
             .count { it.isFile && it.name.endsWith(".zim", ignoreCase = true) }
     }
     val webPageCount = remember { loadSavedWebPages(context).size }
+    val hasMedicalCard = remember {
+        context.getSharedPreferences("medical", Context.MODE_PRIVATE).all.values.any { it.toString().isNotBlank() }
+    }
+    val setupDoneCount = (if (hasMedicalCard) 1 else 0) + (if (zimCount > 0 || webPageCount > 0) 1 else 0) +
+        (if (normalizedEmergencyNumber(emergencyNumber) != null) 1 else 0)
 
     val shown = searchGuides(guides, query, searchScope, selectedCategory)
     LazyColumn(
@@ -509,7 +569,7 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
                         Text("Morse-code light pattern", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     Button(
-                        onClick = { sosStatus = ""; sos = !sos },
+                        onClick = onToggleSos,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (sos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
@@ -518,6 +578,30 @@ private fun Home(guides: List<Guide>, onOpen: (String) -> Unit) {
             }
         }
         if (sosStatus.isNotBlank()) item { StatusBanner(sosStatus, isError = true) }
+        if (!setupDismissed && setupDoneCount < 3) {
+            item {
+                ToadCard(containerColor = ToadPalette.SurfaceElevated) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Kit setup ($setupDoneCount/3 ready)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = {
+                            setupDismissed = true
+                            emergencyPrefs.edit().putBoolean("setup_dismissed", true).apply()
+                        }) { Text("Dismiss") }
+                    }
+                    LinearProgressIndicator(progress = { setupDoneCount / 3f }, modifier = Modifier.fillMaxWidth())
+                    if (!hasMedicalCard) {
+                        TextButton(onClick = { onOpen("tools") }, contentPadding = PaddingValues(0.dp)) {
+                            Text("○ Add medical card for responders  →", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (zimCount == 0 && webPageCount == 0) {
+                        TextButton(onClick = { onOpen("library") }, contentPadding = PaddingValues(0.dp)) {
+                            Text("○ Download a ZIM pack or save a web page  →", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
         item {
             SectionHeader("Essentials")
         }

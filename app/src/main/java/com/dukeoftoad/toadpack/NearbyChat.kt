@@ -11,13 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -196,10 +201,42 @@ fun NearbyChatScreen() {
         if (messages.isEmpty()) {
             EmptyStateCard("No messages yet", "Connect to a nearby device and send a message. Your conversation history stays on this phone.")
         }
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(messages) { message ->
-                Card(Modifier.fillMaxWidth()) {
-                    Text(message, Modifier.fillMaxWidth().padding(12.dp), style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                val isSelf = message.startsWith("You: ")
+                val isPeer = message.startsWith("Peer: ")
+                val displayText = when {
+                    isSelf -> message.removePrefix("You: ")
+                    isPeer -> message.removePrefix("Peer: ")
+                    else -> message
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start
+                ) {
+                    Card(
+                        modifier = Modifier.widthIn(max = 290.dp),
+                        shape = RoundedCornerShape(
+                            topStart = 14.dp,
+                            topEnd = 14.dp,
+                            bottomStart = if (isSelf) 14.dp else 4.dp,
+                            bottomEnd = if (isSelf) 4.dp else 14.dp
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelf) ToadPalette.Accent.copy(alpha = 0.22f) else ToadPalette.SurfaceElevated
+                        )
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (isSelf || isPeer) {
+                                Text(
+                                    if (isSelf) "You" else "Peer",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelf) ToadPalette.Accent else ToadPalette.TextMuted
+                                )
+                            }
+                            Text(displayText, style = MaterialTheme.typography.bodyMedium, color = ToadPalette.TextPrimary)
+                        }
+                    }
                 }
             }
         }

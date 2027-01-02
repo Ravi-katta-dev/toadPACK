@@ -494,7 +494,7 @@ fun OfflineAIScreen(onOpenArticle: (fileName: String, path: String) -> Unit = { 
             items(evidence, key = { "${it.source}|${it.title}" }) { item ->
                 Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
                     Column(androidx.compose.ui.Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.sourceType.label.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                        ToadPillBadge(item.sourceType.label.uppercase())
                         Text(item.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         Text(item.source, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                         Text(item.excerpt, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)

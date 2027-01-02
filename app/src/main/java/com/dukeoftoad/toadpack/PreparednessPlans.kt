@@ -334,21 +334,13 @@ internal fun PreparednessPlansScreen(
                                     Text(plan.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = if (report.hasMissingItems) MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
-                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    if (report.totalReferenced == 0) "NO LINKS"
-                                    else if (report.hasMissingItems) "${report.readyCount}/${report.totalReferenced} MISSING"
-                                    else "${report.readyCount}/${report.totalReferenced} READY",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (report.hasMissingItems) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            ToadPillBadge(
+                                label = if (report.totalReferenced == 0) "NO LINKS"
+                                else if (report.hasMissingItems) "${report.readyCount}/${report.totalReferenced} MISSING"
+                                else "${report.readyCount}/${report.totalReferenced} READY",
+                                textColor = if (report.hasMissingItems) ToadPalette.Danger else ToadPalette.Success,
+                                containerColor = if (report.hasMissingItems) ToadPalette.DangerSoft else ToadPalette.SuccessSoft
+                            )
                         }
                         if (report.totalReferenced > 0) {
                             LinearProgressIndicator(

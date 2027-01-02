@@ -16,6 +16,13 @@ class OfflineStorageTest {
     }
 
     @Test
+    fun formatsFriendlyZimDisplayNames() {
+        assertEquals("Wikipedia Medicine (2026-01)", friendlyZimDisplayName("wikipedia_en_medicine_maxi_2026-01.zim"))
+        assertEquals("Wikipedia Simple (2025-12)", friendlyZimDisplayName("wikipedia_en_simple_all_nopic_2025-12.zim"))
+        assertEquals("Wikivoyage (2026-03)", friendlyZimDisplayName("wikivoyage_en_all_2026-03.zim"))
+    }
+
+    @Test
     fun evaluatesStorageThresholdsSafely() {
         val pack = 1_000_000_000L // 1 GB
         val plenty = evaluateStorageForDownload(pack, 2_000_000_000L)
