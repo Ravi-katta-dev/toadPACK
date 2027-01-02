@@ -80,7 +80,7 @@ private fun findPlaces(query: String): List<PlaceResult> {
     return try {
         connection.connectTimeout = 10_000
         connection.readTimeout = 12_000
-        connection.setRequestProperty("User-Agent", "toadPACK-Android/1.3.0 (offline emergency map place search)")
+        connection.setRequestProperty("User-Agent", "toadPACK-Android/1.4.0 (offline emergency map place search)")
         connection.setRequestProperty("Accept", "application/json")
         if (connection.responseCode !in 200..299) error("Place search returned HTTP ${connection.responseCode}")
         val body = connection.inputStream.bufferedReader().use { it.readText() }

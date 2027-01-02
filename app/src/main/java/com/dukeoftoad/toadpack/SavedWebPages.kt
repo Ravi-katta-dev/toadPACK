@@ -215,7 +215,7 @@ internal fun fetchAndSaveWebPage(context: Context, rawUrl: String, category: Str
     connection.connectTimeout = 15_000
     connection.readTimeout = 15_000
     connection.instanceFollowRedirects = true
-    connection.setRequestProperty("User-Agent", "toadPACK-Android/1.3.0 (offline web page saver)")
+    connection.setRequestProperty("User-Agent", "toadPACK-Android/1.4.0 (offline web page saver)")
     connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
     val rawHtml = try {
         require(connection.responseCode in 200..299) { "Website returned HTTP ${connection.responseCode}." }
